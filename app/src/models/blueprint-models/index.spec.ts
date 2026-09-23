@@ -7,6 +7,7 @@ import {
   ProgramBlueprint,
   ProgressionRule,
   SessionBlueprint,
+  applyProgression,
   normalizeExerciseName,
   progressionEquals,
   RepsConfig,
@@ -14,6 +15,8 @@ import {
   cardioTargetEquals,
 } from '@/models/blueprint-models';
 import { RecordedWeightedExercise } from '@/models/session-models';
+import { makeRecordedExercise } from '@/models/session-models/__test__/helpers';
+import { Weight } from '@/models/weight';
 import { LocalDate } from '@js-joda/core';
 
 // ---------------------------------------------------------------------------
@@ -625,5 +628,138 @@ describe('WeightedExerciseBlueprint.trackPower', () => {
     expect(on.trackPower).toBe(true);
     expect(on.with({ trackPower: false }).trackPower).toBe(false);
     expect(on.with({ sets: 5 }).trackPower).toBe(true);
+  });
+});
+
+describe('WeightedExerciseBlueprint.unilateral', () => {
+  it('defaults to false', () => {
+    expect(WeightedExerciseBlueprint.empty().unilateral).toBe(false);
+  });
+
+  it('reads absent JSON as false', () => {
+    const json = WeightedExerciseBlueprint.empty().toJSON();
+    delete (json as { unilateral?: boolean }).unilateral;
+    expect(WeightedExerciseBlueprint.fromJSON(json).unilateral).toBe(false);
+  });
+
+  it('round-trips through JSON', () => {
+    const blueprint = WeightedExerciseBlueprint.empty().with({ unilateral: true });
+    expect(WeightedExerciseBlueprint.fromJSON(blueprint.toJSON()).unilateral).toBe(true);
+  });
+
+  it('is part of equality', () => {
+    const both = WeightedExerciseBlueprint.empty();
+    const split = both.with({ unilateral: true });
+    expect(both.equals(split)).toBe(false);
+    expect(split.equals(both.with({ unilateral: true }))).toBe(true);
+  });
+
+  it('survives with()', () => {
+    const split = WeightedExerciseBlueprint.empty().with({ unilateral: true });
+    expect(split.with({ sets: 5 }).unilateral).toBe(true);
+    expect(split.with({ unilateral: false }).unilateral).toBe(false);
+  });
+
+  it('joins the progression key, so flipping it starts the lineage over', () => {
+    const both = WeightedExerciseBlueprint.of({ name: 'Row', sets: 3 });
+    const split = both.with({ unilateral: true });
+    expect(split.progressionKey()).not.toBe(both.progressionKey());
+    expect(split.progressionKey()).toContain('_sides');
+    expect(split.movementKey()).toBe(both.movementKey());
+  });
+});
+
+describe('WeightedExerciseBlueprint slots', () => {
+  it('lays a bilateral exercise out one slot per planned set', () => {
+    const bp = WeightedExerciseBlueprint.of({ sets: 3 });
+    expect(bp.slotCount).toBe(3);
+    expect(bp.slots()).toEqual([
+      { plannedIndex: 0, side: undefined },
+      { plannedIndex: 1, side: undefined },
+      { plannedIndex: 2, side: undefined },
+    ]);
+    expect(bp.plannedIndexOf(2)).toBe(2);
+    expect(bp.sideOf(1)).toBeUndefined();
+  });
+
+  it('interleaves left and right for a split exercise', () => {
+    const bp = WeightedExerciseBlueprint.of({ sets: 2, unilateral: true });
+    expect(bp.slotCount).toBe(4);
+    expect(bp.slots()).toEqual([
+      { plannedIndex: 0, side: 'left' },
+      { plannedIndex: 0, side: 'right' },
+      { plannedIndex: 1, side: 'left' },
+      { plannedIndex: 1, side: 'right' },
+    ]);
+    expect(bp.plannedIndexOf(3)).toBe(1);
+    expect(bp.sideOf(2)).toBe('left');
+    expect(bp.sideOf(3)).toBe('right');
+  });
+
+  it('reads a per-set target through the slot layout', () => {
+    const bp = WeightedExerciseBlueprint.of({
+      unilateral: true,
+      repsConfig: {
+        type: 'perSet',
+        targets: [
+          { min: 12, max: 12 },
+          { min: 10, max: 10 },
+          { min: 8, max: 8 },
+        ],
+      },
+    });
+    expect(bp.repsTargetForSet(2)).toEqual({ min: 10, max: 10 });
+    expect(bp.repsTargetForSet(3)).toEqual({ min: 10, max: 10 });
+    // Past the end, the last planned set, as before.
+    expect(bp.repsTargetForSet(9)).toEqual({ min: 8, max: 8 });
+  });
+});
+
+describe('progression within a side', () => {
+  const kg = (n: number) => new Weight(n, 'kilograms');
+  const weights = (ex: RecordedWeightedExercise) => ex.potentialSets.map((s) => s.weight.value.toNumber());
+
+  it('moves only the slots handed in', () => {
+    const bp = WeightedExerciseBlueprint.of({
+      sets: 2,
+      unilateral: true,
+      progression: [ProgressionRule.load(bn(2.5))],
+    });
+    const ex = makeRecordedExercise(bp, [10, 10, 10, 10], kg(20));
+    expect(weights(applyProgression(bp.progression, ex, ex.indicesOn('right')))).toEqual([20, 22.5, 20, 22.5]);
+  });
+
+  it('ranks "lowest" and picks "middle" inside the side', () => {
+    const rule = ProgressionRule.load(bn(2.5), { type: 'lowestSets', pick: 'middle' });
+    const bp = WeightedExerciseBlueprint.of({ sets: 3, unilateral: true, progression: [rule] });
+    const ex = makeRecordedExercise(bp, [10, 10, 10, 10, 10, 10], kg(20))
+      .withSet(0, (s) => s.with({ weight: kg(10) }))
+      .withSet(1, (s) => s.with({ weight: kg(15) }))
+      .withSet(3, (s) => s.with({ weight: kg(15) }));
+    // Right side is [15, 15, 20]: the lowest two are its first and second slots; "middle" of three
+    // is the second. The left side's lighter first slot (index 0) is not in the ranking, and the
+    // left side's own middle (index 2) is untouched.
+    expect(weights(applyProgression(bp.progression, ex, ex.indicesOn('right')))).toEqual([10, 15, 20, 17.5, 20, 20]);
+  });
+
+  it('climbs reps per side and resets only that side on handover', () => {
+    const ladder = ProgressionRule.of({ axis: 'reps', step: bn(1), ceiling: bn(11), onCeiling: 'reset' });
+    const bp = WeightedExerciseBlueprint.of({
+      sets: 1,
+      unilateral: true,
+      progression: [ladder, ProgressionRule.load(bn(2.5))],
+    });
+    const first = applyProgression(bp.progression, makeRecordedExercise(bp, [10, 10], kg(20)), [0]);
+    expect(first.potentialSets.map((s) => s.target.max)).toEqual([11, 10]);
+    expect(weights(first)).toEqual([20, 20]);
+    // The ladder has topped out on the left: the load rule moves that side and the ladder resets its reps.
+    const second = applyProgression(bp.progression, first, [0]);
+    expect(second.potentialSets.map((s) => s.target.max)).toEqual([10, 10]);
+    expect(weights(second)).toEqual([22.5, 20]);
+  });
+
+  it('still moves every set when no partition is given', () => {
+    const bp = WeightedExerciseBlueprint.of({ sets: 2, progression: [ProgressionRule.load(bn(2.5))] });
+    expect(weights(applyProgression(bp.progression, makeRecordedExercise(bp, [10, 10], kg(20))))).toEqual([22.5, 22.5]);
   });
 });

@@ -34,6 +34,7 @@ const validBlueprint: ProgramBlueprintJSON = {
           ],
           resistance: 'external',
           trackPower: false,
+          unilateral: false,
         },
       ],
     },

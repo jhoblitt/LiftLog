@@ -81,4 +81,10 @@ describe('plannedSetCount', () => {
   it('counts every set whether or not it was done', () => {
     expect(plannedSetCount(session(lift('A', [5, undefined], kg(10)), lift('B', [undefined], kg(10))))).toBe(3);
   });
+
+  it('counts a split set once, not once per side', () => {
+    const curl = makeWeightedBlueprint({ name: 'Curl', sets: 2, unilateral: true });
+
+    expect(plannedSetCount(session(makeRecordedExercise(curl, [10, undefined, undefined, undefined], kg(10))))).toBe(2);
+  });
 });

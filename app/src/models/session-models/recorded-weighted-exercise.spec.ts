@@ -500,3 +500,109 @@ describe('RecordedWeightedExercise power operations', () => {
     expect(exercise.latestRecordedPower).toBe(300);
   });
 });
+
+describe('PotentialSet.side', () => {
+  it('defaults to undefined and is cleared by with({ side: undefined })', () => {
+    const untagged = emptyPotentialSet();
+    expect(untagged.side).toBeUndefined();
+    const left = untagged.with({ side: 'left' });
+    expect(left.side).toBe('left');
+    expect(left.with({ weight: new Weight(5, 'kilograms') }).side).toBe('left');
+    expect(left.with({ side: undefined }).side).toBeUndefined();
+  });
+
+  it('round-trips through JSON and stays absent when unset', () => {
+    const right = emptyPotentialSet(100, { min: 10, max: 10 }, 'right');
+    expect(PotentialSet.fromJSON(right.toJSON()).side).toBe('right');
+    expect(emptyPotentialSet().toJSON().side).toBeUndefined();
+  });
+
+  it('is part of equality', () => {
+    const a = emptyPotentialSet(100, { min: 10, max: 10 }, 'left');
+    expect(a.equals(emptyPotentialSet(100, { min: 10, max: 10 }, 'left'))).toBe(true);
+    expect(a.equals(emptyPotentialSet(100, { min: 10, max: 10 }, 'right'))).toBe(false);
+    expect(a.equals(emptyPotentialSet(100, { min: 10, max: 10 }))).toBe(false);
+  });
+});
+
+describe('RecordedWeightedExercise sides', () => {
+  it('lays an empty split exercise out left, right, per planned set', () => {
+    const ex = RecordedWeightedExercise.empty(makeWeightedBlueprint({ sets: 2, unilateral: true }), 'kilograms');
+    expect(ex.potentialSets.map((s) => s.side)).toEqual(['left', 'right', 'left', 'right']);
+    expect(ex.potentialSets.every((s) => s.target.max === 10 && s.weight.value.isZero())).toBe(true);
+  });
+
+  it('leaves a bilateral exercise untagged', () => {
+    const ex = RecordedWeightedExercise.empty(makeWeightedBlueprint({ sets: 2 }), 'kilograms');
+    expect(ex.potentialSets.map((s) => s.side)).toEqual([undefined, undefined]);
+    expect(ex.indicesOn('left')).toEqual([]);
+  });
+
+  it('lists the slots on one side', () => {
+    const ex = RecordedWeightedExercise.empty(makeWeightedBlueprint({ sets: 3, unilateral: true }), 'kilograms');
+    expect(ex.indicesOn('left')).toEqual([0, 2, 4]);
+    expect(ex.indicesOn('right')).toEqual([1, 3, 5]);
+    expect(ex.sideOf(3)).toBe('right');
+  });
+
+  it('cycles a right-side slot up to its own planned set, not the target at its index', () => {
+    const bp = makeWeightedBlueprint({
+      unilateral: true,
+      repsConfig: {
+        type: 'perSet',
+        targets: [
+          { min: 12, max: 12 },
+          { min: 10, max: 10 },
+          { min: 8, max: 8 },
+        ],
+      },
+    });
+    const ex = RecordedWeightedExercise.empty(bp, 'kilograms').withCycledRepCount(3, tick());
+    expect(ex.getSet(3).set?.repsCompleted).toBe(10);
+  });
+});
+
+describe('RecordedWeightedExercise per-side operations', () => {
+  const split = () => makeRecordedExercise(makeWeightedBlueprint({ sets: 2, unilateral: true }), [10, 10, 10, 9]);
+
+  it('applies a weight to every slot on the tapped side', () => {
+    const ex = split().withWeight(1, new Weight(30, 'kilograms'), 'thisSide');
+    expect(ex.potentialSets.map((s) => s.weight.value.toNumber())).toEqual([100, 30, 100, 30]);
+  });
+
+  it('treats "this side" as every set on a bilateral exercise', () => {
+    const ex = makeRecordedExercise(makeWeightedBlueprint({ sets: 2 }), [10, 10]).withWeight(
+      0,
+      new Weight(30, 'kilograms'),
+      'thisSide',
+    );
+    expect(ex.potentialSets.map((s) => s.weight.value.toNumber())).toEqual([30, 30]);
+  });
+
+  it('partitions a bilateral exercise as one lineage and a split one per side', () => {
+    expect(makeRecordedExercise(makeWeightedBlueprint({ sets: 3 }), [10, 10, 10]).partitions).toEqual([[0, 1, 2]]);
+    expect(split().partitions).toEqual([
+      [0, 2],
+      [1, 3],
+    ]);
+  });
+
+  it('judges success within a partition', () => {
+    const ex = split();
+    expect(ex.isSuccessWithin([0, 2])).toBe(true);
+    expect(ex.isSuccessWithin([1, 3])).toBe(false);
+    expect(ex.isSuccessForProgressiveOverload).toBe(false);
+  });
+});
+
+describe('RecordedWeightedExercise.completedSetCount', () => {
+  const curl = makeWeightedBlueprint({ sets: 3, unilateral: true });
+
+  it('counts a split set once, as soon as either side is logged', () => {
+    expect(makeRecordedExercise(curl, [10, 9, 10, undefined, undefined, undefined]).completedSetCount).toBe(2);
+  });
+
+  it('counts each set of a bilateral exercise', () => {
+    expect(makeRecordedExercise(makeWeightedBlueprint({ sets: 3 }), [10, 9, undefined]).completedSetCount).toBe(2);
+  });
+});

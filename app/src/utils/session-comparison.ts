@@ -102,7 +102,7 @@ export function compareExercises(
 
 export function plannedSetCount(session: Session): number {
   return session.recordedExercises.reduce(
-    (total, x) => total + (x instanceof RecordedWeightedExercise ? x.potentialSets.length : x.sets.length),
+    (total, x) => total + (x instanceof RecordedWeightedExercise ? x.setGroups.length : x.sets.length),
     0,
   );
 }

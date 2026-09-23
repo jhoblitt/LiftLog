@@ -73,6 +73,7 @@ exports[`export-plaintext-effects > addExportPlaintextEffects - JSON > JSON outp
           "supersetWithNext": false,
           "trackPower": false,
           "type": "WeightedExerciseBlueprint",
+          "unilateral": false,
         },
         "potentialSets": [
           {
@@ -181,6 +182,7 @@ exports[`export-plaintext-effects > addExportPlaintextEffects - JSON > JSON outp
           "supersetWithNext": false,
           "trackPower": false,
           "type": "WeightedExerciseBlueprint",
+          "unilateral": false,
         },
         "potentialSets": [
           {

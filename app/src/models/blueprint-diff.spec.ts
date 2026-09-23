@@ -85,6 +85,26 @@ describe('diffSessionBlueprints', () => {
     expect((result.exercises[0] as WeightedExerciseBlueprint).trackPower).toBe(true);
   });
 
+  it('detects, labels, and applies a unilateral-only change', () => {
+    const oldExercise = createWeightedExercise('Lat pulldown');
+    const newExercise = oldExercise.with({ unilateral: true });
+    const original = new SessionBlueprint('Pull Day', [oldExercise], '');
+    const modified = new SessionBlueprint('Pull Day', [newExercise], '');
+
+    const diff = diffSessionBlueprints(original, modified);
+
+    expect(diff.hasChanges).toBe(true);
+    const changes = diff.modifiedExercises[0]!.changes;
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toEqual(
+      expect.objectContaining({ kind: 'exerciseUnilateral', oldValue: false, newValue: true }),
+    );
+    expect(getChangeLabelKey(changes[0]!)).toEqual({ key: 'plan.diff.sides.label' });
+
+    const result = applySessionBlueprintDiff(original, diff);
+    expect((result.exercises[0] as WeightedExerciseBlueprint).unilateral).toBe(true);
+  });
+
   describe('session-level changes', () => {
     it('should detect session name change', () => {
       const original = new SessionBlueprint('Workout A', [], '');

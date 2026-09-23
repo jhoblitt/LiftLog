@@ -11,6 +11,10 @@
     },
     "weight": {
       "$ref": "./Weight.json"
+    },
+    "side": {
+      "$ref": "./Side.json",
+      "description": "Which side of a split exercise this slot is for; absent on a bilateral exercise."
     }
   },
   "required": [

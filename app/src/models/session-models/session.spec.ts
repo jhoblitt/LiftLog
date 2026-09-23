@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Duration, LocalDate, OffsetDateTime, ZoneOffset } from '@js-joda/core';
 import { v4 as uuid } from 'uuid';
-import { SessionBlueprint, CardioExerciseBlueprint } from '@/models/blueprint-models';
+import { SessionBlueprint, CardioExerciseBlueprint, WeightedExerciseBlueprint } from '@/models/blueprint-models';
 import { Weight } from '@/models/weight';
 import { autoFinishCompletedWorkoutAfter, autoFinishWorkoutAfter, Session } from '@/models/session-models/session';
 import { RestTimer } from '@/models/session-models/rest-timer';
@@ -635,6 +635,56 @@ describe('Session.withEditedExercise', () => {
 
       expect(sets.map((s) => s.target)).toEqual([climbed, climbed, { min: 10, max: 10 }]);
     });
+
+    function splitSession(bp: WeightedExerciseBlueprint, exercise: RecordedWeightedExercise) {
+      return new Session(
+        uuid(),
+        new SessionBlueprint('Test', [bp], ''),
+        [exercise],
+        LocalDate.of(2025, 4, 5),
+        undefined,
+        undefined,
+      );
+    }
+
+    it('turning the split on keeps logged sets on the left and opens the right at the same weight', () => {
+      const bp = makeWeightedBlueprint({ sets: 2 });
+      const t = tick();
+      const exercise = new RecordedWeightedExercise(
+        bp,
+        [filledPotentialSet(10, t, new Weight(60, 'kilograms'), { min: 12, max: 12 }), emptyPotentialSet(50)],
+        undefined,
+      );
+      const updated = splitSession(bp, exercise).withEditedExercise(0, bp.with({ unilateral: true }), false);
+      const sets = (updated.recordedExercises[0] as RecordedWeightedExercise).potentialSets;
+
+      expect(sets.map((s) => s.side)).toEqual(['left', 'right', 'left', 'right']);
+      expect(sets.map((s) => s.set?.repsCompleted)).toEqual([10, undefined, undefined, undefined]);
+      expect(sets.map((s) => s.weight.value.toNumber())).toEqual([60, 60, 50, 50]);
+      expect(sets.map((s) => s.target.max)).toEqual([12, 12, 10, 10]);
+    });
+
+    it('turning the split off keeps the left side and drops the right', () => {
+      const bp = makeWeightedBlueprint({ sets: 2, unilateral: true });
+      const exercise = makeRecordedExercise(bp, [10, 8, undefined, undefined]);
+      const updated = splitSession(bp, exercise).withEditedExercise(0, bp.with({ unilateral: false }), false);
+      const sets = (updated.recordedExercises[0] as RecordedWeightedExercise).potentialSets;
+
+      expect(sets).toHaveLength(2);
+      expect(sets.map((s) => s.side)).toEqual([undefined, undefined]);
+      expect(sets.map((s) => s.set?.repsCompleted)).toEqual([10, undefined]);
+    });
+
+    it('changing the set count of a split exercise keeps both sides of the surviving sets', () => {
+      const bp = makeWeightedBlueprint({ sets: 2, unilateral: true });
+      const exercise = makeRecordedExercise(bp, [10, 9, undefined, undefined], new Weight(40, 'kilograms'));
+      const updated = splitSession(bp, exercise).withEditedExercise(0, bp.with({ sets: 3 }), false);
+      const sets = (updated.recordedExercises[0] as RecordedWeightedExercise).potentialSets;
+
+      expect(sets.map((s) => s.side)).toEqual(['left', 'right', 'left', 'right', 'left', 'right']);
+      expect(sets.map((s) => s.set?.repsCompleted)).toEqual([10, 9, undefined, undefined, undefined, undefined]);
+      expect(sets.every((s) => s.weight.value.toNumber() === 40)).toBe(true);
+    });
   });
 
   describe('deload', () => {
@@ -670,6 +720,22 @@ describe('Session.withEditedExercise', () => {
       const updated = deload.withEditedExercise(0, moreSets, false);
 
       expect(editedExercise(updated).potentialSets).toHaveLength(3);
+      expect(editedExercise(updated).blueprint.plannedSets).toHaveLength(4);
+    });
+
+    it('edits a split deload by its sets, keeping both sides and the plan set count', () => {
+      const splitPlan = makeWeightedBlueprint({ name: 'Curl', sets: 4, unilateral: true });
+      const splitDeload = deload.with({
+        blueprint: new SessionBlueprint('Test', [splitPlan], ''),
+        recordedExercises: [makeRecordedExercise(splitPlan, [undefined, undefined, undefined, undefined])],
+      });
+      const toEdit = splitDeload.exerciseBlueprintToEdit(0) as typeof plan;
+
+      expect(toEdit.plannedSets).toHaveLength(2);
+
+      const updated = splitDeload.withEditedExercise(0, toEdit.with({ notes: 'slow' }), false);
+
+      expect(editedExercise(updated).potentialSets.map((s) => s.side)).toEqual(['left', 'right', 'left', 'right']);
       expect(editedExercise(updated).blueprint.plannedSets).toHaveLength(4);
     });
 
@@ -1206,5 +1272,14 @@ describe('Session auto-finish', () => {
     const session = sessionWithLastSetAt(lastSetAt).with({ finishedAt });
 
     expect(session.finishedAsOf(lastSetAt.plusHours(14)).finishedAt).toEqual(finishedAt);
+  });
+});
+
+describe('Session.getEmptySession', () => {
+  it('tags the slots of a split exercise', () => {
+    const bp = makeWeightedBlueprint({ sets: 2, unilateral: true });
+    const session = Session.getEmptySession(new SessionBlueprint('Day', [bp], ''), 'kilograms');
+    const ex = session.recordedExercises[0] as RecordedWeightedExercise;
+    expect(ex.potentialSets.map((s) => s.side)).toEqual(['left', 'right', 'left', 'right']);
   });
 });

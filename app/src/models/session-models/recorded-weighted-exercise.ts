@@ -1,4 +1,11 @@
-import { MovementKey, ProgressionKey, RepsTarget, WeightedExerciseBlueprint } from '@/models/blueprint-models';
+import {
+  MovementKey,
+  ProgressionKey,
+  RepsTarget,
+  Side,
+  Sides,
+  WeightedExerciseBlueprint,
+} from '@/models/blueprint-models';
 import { RecordedExercise } from '@/models/session-models/recorded-exercise';
 
 import {
@@ -13,7 +20,7 @@ import { IndexOutOfBoundsError } from '@/utils/index-out-of-bounds';
 import { Duration, OffsetDateTime } from '@js-joda/core';
 import { match } from 'ts-pattern';
 
-export type WeightAppliesTo = 'thisSet' | 'uncompletedSets' | 'allSets';
+export type WeightAppliesTo = 'thisSet' | 'thisSide' | 'uncompletedSets' | 'allSets';
 export class RecordedWeightedExercise {
   readonly type = 'RecordedWeightedExercise';
 
@@ -49,9 +56,23 @@ export class RecordedWeightedExercise {
   static empty(b: WeightedExerciseBlueprint, unit: WeightUnit): RecordedWeightedExercise {
     return new RecordedWeightedExercise(
       b,
-      b.plannedSets.map((s) => new PotentialSet(undefined, new Weight(0, unit), s.reps)),
+      b
+        .slots()
+        .map((slot, index) =>
+          PotentialSet.of({ weight: new Weight(0, unit), target: b.repsTargetForSet(index), side: slot.side }),
+        ),
       undefined,
     );
+  }
+
+  /** The slot's own tag, falling back to the blueprint's layout. */
+  sideOf(index: number): Side | undefined {
+    return this.potentialSets[index]?.side ?? this.blueprint.sideOf(index);
+  }
+
+  /** The slot indices on one side, in order. Empty on a bilateral exercise. */
+  indicesOn(side: Side): number[] {
+    return this.potentialSets.flatMap((_, index) => (this.sideOf(index) === side ? [index] : []));
   }
 
   getSet(index: number): PotentialSet {
@@ -140,11 +161,20 @@ export class RecordedWeightedExercise {
   }
 
   withWeight(setIndex: number, weight: Weight, applyTo: WeightAppliesTo) {
-    return match(applyTo)
-      .with('thisSet', () => this.withSet(setIndex, (s) => s.with({ weight })))
-      .with('uncompletedSets', () => this.withAllSets((s) => s.with({ weight: s.set ? s.weight : weight })))
-      .with('allSets', () => this.withAllSets((s) => s.with({ weight })))
-      .exhaustive();
+    return (
+      match(applyTo)
+        .with('thisSet', () => this.withSet(setIndex, (s) => s.with({ weight })))
+        // Every slot on the tapped set's side, logged or not: the side's answer to "all sets".
+        .with('thisSide', () => {
+          const side = this.sideOf(setIndex);
+          return this.with({
+            potentialSets: this.potentialSets.map((s, index) => (this.sideOf(index) === side ? s.with({ weight }) : s)),
+          });
+        })
+        .with('uncompletedSets', () => this.withAllSets((s) => s.with({ weight: s.set ? s.weight : weight })))
+        .with('allSets', () => this.withAllSets((s) => s.with({ weight })))
+        .exhaustive()
+    );
   }
 
   /** Applies the weight as if onto `original`, so narrowing what it applies to puts the other sets back. */
@@ -239,8 +269,9 @@ export class RecordedWeightedExercise {
     return this.potentialSets.some((x) => x.set !== undefined);
   }
 
+  /** A split set counts once, as soon as either side of it is logged. */
   get completedSetCount() {
-    return this.potentialSets.filter((x) => x.set !== undefined).length;
+    return this.setGroups.filter((group) => group.some((index) => this.potentialSets[index]!.isComplete)).length;
   }
 
   get lastRecordedSet(): PotentialSet | undefined {
@@ -286,11 +317,39 @@ export class RecordedWeightedExercise {
     return this.potentialSets.every((x) => x.isComplete);
   }
 
-  /// <summary>
-  /// An exercise is considered a success if ALL sets are successful
-  /// </summary>
+  /**
+   * The slots grouped by the planned set they perform: one slot each, or a left and a right on a
+   * split exercise. Counting sets means counting these, so a split set is never half kept.
+   */
+  get setGroups(): number[][] {
+    const groups: number[][] = [];
+    this.potentialSets.forEach((_, index) => {
+      (groups[this.blueprint.plannedIndexOf(index)] ??= []).push(index);
+    });
+    return groups;
+  }
+
+  /**
+   * The groups of slots that progress as one lineage: every slot for a bilateral exercise, each side
+   * on its own for a split one.
+   */
+  get partitions(): number[][] {
+    return this.blueprint.unilateral
+      ? Sides.map((side) => this.indicesOn(side))
+      : [this.potentialSets.map((_, index) => index)];
+  }
+
+  /** Whether every one of the given slots was logged at or above its target. */
+  isSuccessWithin(indices: number[]): boolean {
+    return indices.every((index) => {
+      const set = this.potentialSets[index]?.set;
+      return !!set && set.repsCompleted >= this.repsTargetForSet(index).max;
+    });
+  }
+
+  /** {@link isSuccessWithin} over every slot, both sides included. */
   get isSuccessForProgressiveOverload(): boolean {
-    return this.potentialSets.every((x, index) => x.set && x.set.repsCompleted >= this.repsTargetForSet(index).max);
+    return this.isSuccessWithin(this.potentialSets.map((_, index) => index));
   }
 }
 
@@ -348,6 +407,11 @@ export class PotentialSet {
     readonly weight: Weight,
     /** The target this set is chasing, carried on the performance rather than re-read from the plan. */
     readonly target: RepsTarget = { min: 0, max: 0 },
+    /**
+     * Which side of a split exercise this slot is for. Stored rather than derived from the index so
+     * an export or a feed item reads on its own.
+     */
+    readonly side?: Side,
   ) {}
 
   get isComplete(): boolean {
@@ -355,15 +419,17 @@ export class PotentialSet {
   }
 
   /** Build a set from named fields; preferred over the constructor, which leads with the absent one. */
-  static of(init: { set?: RecordedSet | undefined; weight: Weight; target?: RepsTarget }): PotentialSet {
-    return new PotentialSet(init.set, init.weight, init.target);
+  static of(init: { set?: RecordedSet | undefined; weight: Weight; target?: RepsTarget; side?: Side }): PotentialSet {
+    return new PotentialSet(init.set, init.weight, init.target, init.side);
   }
 
   static fromJSON(json: PotentialSetJSON): PotentialSet {
-    return new PotentialSet(json.set ? RecordedSet.fromJSON(json.set) : undefined, Weight.fromJSON(json.weight), {
-      min: json.target.reps.min,
-      max: json.target.reps.max,
-    });
+    return new PotentialSet(
+      json.set ? RecordedSet.fromJSON(json.set) : undefined,
+      Weight.fromJSON(json.weight),
+      { min: json.target.reps.min, max: json.target.reps.max },
+      json.side,
+    );
   }
 
   equals(other: PotentialSet | undefined): boolean {
@@ -377,7 +443,8 @@ export class PotentialSet {
       (this.set?.equals(other.set) ?? other.set === undefined) &&
       this.weight.equals(other.weight) &&
       this.target.min === other.target.min &&
-      this.target.max === other.target.max
+      this.target.max === other.target.max &&
+      this.side === other.side
     );
   }
 
@@ -386,6 +453,7 @@ export class PotentialSet {
       'set' in other ? other.set : this.set,
       'weight' in other ? other.weight! : this.weight,
       other.target ?? this.target,
+      'side' in other ? other.side : this.side,
     );
   }
 
@@ -394,6 +462,7 @@ export class PotentialSet {
       target: { reps: { min: this.target.min, max: this.target.max } },
       set: this.set?.toJSON(),
       weight: this.weight.toJSON(),
+      side: this.side,
     };
   }
 }

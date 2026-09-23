@@ -20,6 +20,7 @@ import {
   toLocalDateJSON,
 } from '../storage/versions/latest';
 import { RecordedWeightedExercise } from '@/models/session-models';
+import type { Weight } from '@/models/weight';
 
 export class ProgramBlueprint {
   constructor(
@@ -489,27 +490,34 @@ export class ProgressionRule {
     );
   }
 
-  /** The exercise with this rule's move made, or `undefined` when the rule has nothing left to move. */
-  applyTo(exercise: RecordedWeightedExercise): RecordedWeightedExercise | undefined {
+  /**
+   * The exercise with this rule's move made within `within` (every slot by default), or `undefined`
+   * when the rule has nothing left to move there. A split exercise progresses each side on its own,
+   * so ranking, picking and moving all stay inside the slots handed in.
+   */
+  applyTo(
+    exercise: RecordedWeightedExercise,
+    within: number[] = allSlots(exercise),
+  ): RecordedWeightedExercise | undefined {
     // A load rule kept from before the load was turned off would climb a weight nothing displays.
     if (this.axis === 'load' && !exercise.tracksResistance) {
       return undefined;
     }
-    const indices = this.indicesToMove(exercise);
+    const indices = this.indicesToMove(exercise, within);
     if (!indices.length) {
       return undefined;
     }
     return this.axis === 'load' ? this.moveLoad(exercise, indices) : this.moveReps(exercise, indices);
   }
 
-  /** Undoes this rule's climb, putting the axis back to what the plan asks for. */
-  resetOn(exercise: RecordedWeightedExercise): RecordedWeightedExercise {
+  /** Undoes this rule's climb within `within`, putting the axis back to what the plan asks for. */
+  resetOn(exercise: RecordedWeightedExercise, within: number[] = allSlots(exercise)): RecordedWeightedExercise {
     // Only reps have a planned value to return to; the plan never prescribes a load.
     if (this.axis !== 'reps') {
       return exercise;
     }
-    return exercise.potentialSets.reduce(
-      (ex, _, index) => ex.withSet(index, (s) => s.with({ target: exercise.blueprint.repsTargetForSet(index) })),
+    return within.reduce(
+      (ex, index) => ex.withSet(index, (s) => s.with({ target: exercise.blueprint.repsTargetForSet(index) })),
       exercise,
     );
   }
@@ -551,36 +559,43 @@ export class ProgressionRule {
     return Math.max(reachable - from, 0);
   }
 
-  private indicesToMove(exercise: RecordedWeightedExercise): number[] {
-    const sets = exercise.potentialSets;
+  private indicesToMove(exercise: RecordedWeightedExercise, within: number[]): number[] {
     if (this.scope.type === 'allSets') {
-      return sets.map((_, index) => index);
+      return within;
     }
     // Ranked by the rule's own axis: a reps rule that sorted by load would pick a set at random.
     const matching =
       this.axis === 'load'
-        ? lowestByWeight(exercise)
-        : lowestByNumber(sets.map((_, i) => exercise.repsTargetForSet(i).max));
-    return pickFrom(matching, this.scope.pick, sets.length);
+        ? lowestByWeight(exercise, within)
+        : lowestByNumber(within, (index) => exercise.repsTargetForSet(index).max);
+    return pickFrom(matching, this.scope.pick, within);
   }
 }
 
-function lowestByWeight(exercise: RecordedWeightedExercise): number[] {
-  const sets = exercise.potentialSets;
-  const lowest = [...sets].sort((a, b) => (a.weight.isGreaterThan(b.weight) ? 1 : -1))[0];
+function allSlots(exercise: RecordedWeightedExercise): number[] {
+  return exercise.potentialSets.map((_, index) => index);
+}
+
+function lowestByWeight(exercise: RecordedWeightedExercise, within: number[]): number[] {
+  const candidates = within.map((index) => ({ index, weight: exercise.getSet(index).weight }));
+  const lowest = candidates.reduce<Weight | undefined>(
+    (min, candidate) => (min === undefined || min.isGreaterThan(candidate.weight) ? candidate.weight : min),
+    undefined,
+  );
   if (!lowest) {
     return [];
   }
-  return sets.flatMap((set, index) => (set.weight.equals(lowest.weight) ? [index] : []));
+  return candidates.flatMap((candidate) => (candidate.weight.equals(lowest) ? [candidate.index] : []));
 }
 
-function lowestByNumber(values: number[]): number[] {
+function lowestByNumber(within: number[], valueOf: (index: number) => number): number[] {
+  const values = within.map(valueOf);
   const lowest = Math.min(...values);
-  return values.flatMap((value, index) => (value === lowest ? [index] : []));
+  return within.filter((_, position) => values[position] === lowest);
 }
 
-/** `middle` measures from the centre of *all* sets, not the centre of the matching ones. */
-function pickFrom(matching: number[], pick: IncreaseStrategy, setCount: number): number[] {
+/** `middle` measures from the centre of *all* the slots in play, not the centre of the matching ones. */
+function pickFrom(matching: number[], pick: IncreaseStrategy, within: number[]): number[] {
   if (!matching.length) {
     return [];
   }
@@ -590,11 +605,10 @@ function pickFrom(matching: number[], pick: IncreaseStrategy, setCount: number):
     .with('first', () => matching.slice(0, 1))
     .with('last', () => matching.slice(-1))
     .with('middle', () => {
-      const centre = (setCount - 1) / 2;
+      const centre = (within.length - 1) / 2;
+      const distance = (index: number) => Math.abs(within.indexOf(index) - centre);
       // A tie keeps the earlier candidate.
-      return [
-        matching.reduce((closest, index) => (Math.abs(index - centre) < Math.abs(closest - centre) ? index : closest)),
-      ];
+      return [matching.reduce((closest, index) => (distance(index) < distance(closest) ? index : closest))];
     })
     .exhaustive();
 }
@@ -615,14 +629,15 @@ export function progressionEquals(a: ProgressionRule[], b: ProgressionRule[]): b
 export function applyProgression(
   progression: ProgressionRule[],
   exercise: RecordedWeightedExercise,
+  within: number[] = allSlots(exercise),
 ): RecordedWeightedExercise {
   for (const [index, rule] of progression.entries()) {
-    const moved = rule.applyTo(exercise);
+    const moved = rule.applyTo(exercise, within);
     if (moved) {
       return progression
         .slice(0, index)
         .filter((exhausted) => exhausted.onCeiling === 'reset')
-        .reduce((ex, exhausted) => exhausted.resetOn(ex), moved);
+        .reduce((ex, exhausted) => exhausted.resetOn(ex, within), moved);
     }
   }
   return exercise;
@@ -709,12 +724,22 @@ export interface PlannedSet {
   reps: RepsTarget;
 }
 
+/** One logging slot of a performance: which planned set it performs, and for which side. */
+export interface SetSlot {
+  plannedIndex: number;
+  side: Side | undefined;
+}
+
 /**
  * Where a movement's load comes from: the whole stored weight (`external`), what is added on top of
  * the lifter (`bodyweight`), or nothing at all (`none`).
  */
 export const LoadBases = ['none', 'external', 'bodyweight'] as const;
 export type Resistance = (typeof LoadBases)[number];
+
+/** Which side of the body a slot of a split exercise is for. */
+export const Sides = ['left', 'right'] as const;
+export type Side = (typeof Sides)[number];
 
 /** How the editor lays rep targets out before projecting them onto a {@link PlannedSet} list. */
 export type RepsConfig =
@@ -765,6 +790,7 @@ export interface WeightedExerciseBlueprintInit {
   link?: string;
   resistance?: Resistance;
   trackPower?: boolean;
+  unilateral?: boolean;
   /** Authoring shorthand for `plannedSets`, projected through {@link plannedSetsOf}. */
   sets?: number;
   repsConfig?: RepsConfig;
@@ -783,9 +809,11 @@ export class WeightedExerciseBlueprint {
     readonly link: string,
     readonly resistance: Resistance = 'external',
     readonly trackPower: boolean = false,
+    /** Performed one side at a time: every planned set is logged once per side. See {@link slots}. */
+    readonly unilateral: boolean = false,
   ) {}
 
-  /** Build a blueprint from named fields; preferred over the constructor's nine positional arguments. */
+  /** Build a blueprint from named fields; preferred over the constructor's ten positional arguments. */
   static of(init: WeightedExerciseBlueprintInit = {}): WeightedExerciseBlueprint {
     return new WeightedExerciseBlueprint(
       init.name ?? '',
@@ -797,6 +825,7 @@ export class WeightedExerciseBlueprint {
       init.link ?? '',
       init.resistance ?? 'external',
       init.trackPower ?? false,
+      init.unilateral ?? false,
     );
   }
 
@@ -815,6 +844,7 @@ export class WeightedExerciseBlueprint {
       json.link,
       json.resistance,
       json.trackPower ?? false,
+      json.unilateral ?? false,
     );
   }
 
@@ -844,11 +874,45 @@ export class WeightedExerciseBlueprint {
   /** See {@link ProgressionKey} and {@link repsAreProgressed}. */
   progressionKey(): ProgressionKey {
     const base = `${this.name}_${this.type}_${this.plannedSets.length}`;
-    return (this.repsAreProgressed ? base : `${base}_${plannedSetsKey(this.plannedSets)}`) as ProgressionKey;
+    // A split exercise records twice the slots, so it is a different shape to carry from.
+    const shape = this.unilateral ? `${base}_sides` : base;
+    return (this.repsAreProgressed ? shape : `${shape}_${plannedSetsKey(this.plannedSets)}`) as ProgressionKey;
   }
 
+  /**
+   * How a performance lays its sets out. A split exercise performs every planned set once per side,
+   * left then right, so the focus ring, the notification and the rest timer walk the sets in the
+   * order they are done.
+   */
+  slots(): SetSlot[] {
+    return this.plannedSets.flatMap((_, plannedIndex): SetSlot[] =>
+      this.unilateral ? Sides.map((side) => ({ plannedIndex, side })) : [{ plannedIndex, side: undefined }],
+    );
+  }
+
+  get slotCount(): number {
+    return this.plannedSets.length * (this.unilateral ? 2 : 1);
+  }
+
+  /** The planned set a slot performs. */
+  plannedIndexOf(slotIndex: number): number {
+    return this.unilateral ? Math.floor(slotIndex / 2) : slotIndex;
+  }
+
+  sideOf(slotIndex: number): Side | undefined {
+    if (!this.unilateral) {
+      return undefined;
+    }
+    return slotIndex % 2 === 0 ? 'left' : 'right';
+  }
+
+  /**
+   * Over slot indices, not planned ones: a split exercise's third slot is its second planned set's
+   * left side. Past the end of the plan, the last planned set.
+   */
   repsTargetForSet(index: number): RepsTarget {
-    const target = this.plannedSets[index]?.reps ?? this.plannedSets.at(-1)?.reps ?? { min: 0, max: 0 };
+    const plannedIndex = this.plannedIndexOf(index);
+    const target = this.plannedSets[plannedIndex]?.reps ?? this.plannedSets.at(-1)?.reps ?? { min: 0, max: 0 };
     return { min: target.min, max: target.max };
   }
 
@@ -888,7 +952,8 @@ export class WeightedExerciseBlueprint {
       this.notes === other.notes &&
       this.link === other.link &&
       this.resistance === other.resistance &&
-      this.trackPower === other.trackPower
+      this.trackPower === other.trackPower &&
+      this.unilateral === other.unilateral
     );
   }
 
@@ -904,6 +969,7 @@ export class WeightedExerciseBlueprint {
       link: this.link,
       resistance: this.resistance,
       trackPower: this.trackPower,
+      unilateral: this.unilateral,
     };
   }
 
@@ -921,6 +987,7 @@ export class WeightedExerciseBlueprint {
       other.link ?? this.link,
       other.resistance ?? this.resistance,
       other.trackPower ?? this.trackPower,
+      other.unilateral ?? this.unilateral,
     );
   }
 }

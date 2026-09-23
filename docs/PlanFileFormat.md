@@ -119,6 +119,8 @@ An exercise is either a `WeightedExerciseBlueprint` or a `CardioExerciseBlueprin
 
 `resistance` says where the load comes from: `external` for barbells, dumbbells and machines (the logged weight is the weight lifted), `bodyweight` for pull ups and dips (the logged weight is what is added on top of the lifter), or `none` for movements like crunches, where there is no weight at all and reps are the whole story.
 
+`unilateral` (optional, default `false`) marks an exercise performed one side at a time; `plannedSets` then describes one side, and the app logs every set once per side.
+
 `supersetWithNext` is how supersets are expressed: there is no superset group. Setting it to `true` means "perform this back-to-back with the next exercise in the list, without resting".
 
 **Cardio exercises** have no resistance and no progression. Their `sets` is an array - one entry per interval - and each entry has a `target` (either a time or a distance) plus six `track*` booleans controlling which fields the app shows you while logging, and optionally its own `restBetweenSets`.

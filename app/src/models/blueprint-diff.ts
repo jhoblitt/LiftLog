@@ -151,6 +151,15 @@ interface ExerciseTrackPowerChange extends BaseChange {
   newValue: boolean;
 }
 
+interface ExerciseUnilateralChange extends BaseChange {
+  kind: 'exerciseUnilateral';
+  type: 'modified';
+  exerciseName: string;
+  exerciseIndex: number;
+  oldValue: boolean;
+  newValue: boolean;
+}
+
 interface ExerciseNotesChange extends BaseChange {
   kind: 'exerciseNotes';
   type: 'modified';
@@ -241,6 +250,7 @@ type ExerciseFieldChange =
   | ExerciseSupersetChange
   | ExerciseResistanceChange
   | ExerciseTrackPowerChange
+  | ExerciseUnilateralChange
   | ExerciseNotesChange
   | ExerciseLinkChange
   | ExerciseTargetChange
@@ -506,6 +516,18 @@ function diffWeightedExercises(
       exerciseIndex,
       oldValue: oldEx.trackPower,
       newValue: newEx.trackPower,
+    });
+  }
+
+  if (oldEx.unilateral !== newEx.unilateral) {
+    changes.push({
+      id: generateChangeId(),
+      kind: 'exerciseUnilateral',
+      type: 'modified',
+      exerciseName,
+      exerciseIndex,
+      oldValue: oldEx.unilateral,
+      newValue: newEx.unilateral,
     });
   }
 
@@ -945,6 +967,9 @@ export function applySessionBlueprintDiff(original: SessionBlueprint, diff: Sess
         .with({ kind: 'exerciseTrackPower' }, (c) =>
           exercise instanceof WeightedExerciseBlueprint ? exercise.with({ trackPower: c.newValue }) : exercise,
         )
+        .with({ kind: 'exerciseUnilateral' }, (c) =>
+          exercise instanceof WeightedExerciseBlueprint ? exercise.with({ unilateral: c.newValue }) : exercise,
+        )
         .with({ kind: 'exerciseNotes' }, (c) => exercise.with({ notes: c.newValue }))
         .with({ kind: 'exerciseLink' }, (c) => exercise.with({ link: c.newValue }))
         .with({ kind: 'exerciseTarget' }, (c) => {
@@ -1113,6 +1138,9 @@ export function getChangeDescription(t: UseTranslateResult['t'], change: DiffCha
     .with({ kind: 'exerciseTrackPower' }, (c) =>
       t(c.newValue ? 'plan.diff.generic_enabled.body' : 'plan.diff.generic_disabled.body'),
     )
+    .with({ kind: 'exerciseUnilateral' }, (c) =>
+      t(c.newValue ? 'plan.diff.generic_enabled.body' : 'plan.diff.generic_disabled.body'),
+    )
     .with({ kind: 'exerciseNotes' }, () => t('plan.diff.generic_updated.body'))
     .with({ kind: 'exerciseLink' }, () => t('plan.diff.generic_updated.body'))
     .with({ kind: 'exerciseTarget' }, () => t('plan.diff.generic_updated.body'))
@@ -1180,6 +1208,9 @@ export function getChangeLabelKey(change: DiffChange): TranslatableString {
     }))
     .with({ kind: 'exerciseTrackPower' }, () => ({
       key: 'plan.diff.track_power.label',
+    }))
+    .with({ kind: 'exerciseUnilateral' }, () => ({
+      key: 'plan.diff.sides.label',
     }))
     .with({ kind: 'exerciseNotes' }, () => ({
       key: 'plan.diff.notes.label',

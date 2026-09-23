@@ -265,6 +265,34 @@ describe('aiPlanFromJSON', () => {
 
       expect(withoutPower.trackPower).toBe(false);
     });
+
+    it('preserves unilateral when streamed in, and defaults to false when absent', () => {
+      const split = firstExercise({
+        version: 3,
+        name: 'PPL',
+        blueprint: {
+          sessions: [
+            {
+              exercises: [
+                {
+                  type: 'WeightedExerciseBlueprint',
+                  name: 'Single-arm row',
+                  unilateral: true,
+                } as DeepPartial<WeightedExerciseBlueprintJSON>,
+              ],
+            },
+          ],
+        },
+      }) as WeightedExerciseBlueprint;
+      expect(split.unilateral).toBe(true);
+
+      const both = firstExercise({
+        version: 3,
+        name: 'PPL',
+        blueprint: { sessions: [{ exercises: [{ name: 'Bench' }] }] },
+      }) as WeightedExerciseBlueprint;
+      expect(both.unilateral).toBe(false);
+    });
   });
 
   describe('progression rules', () => {

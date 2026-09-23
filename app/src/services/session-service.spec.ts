@@ -280,7 +280,7 @@ describe('SessionService rep targets', () => {
 });
 
 describe('SessionService progressive overload', () => {
-  async function upcomingWeights(blueprint: WeightedExerciseBlueprint, latest?: RecordedWeightedExercise) {
+  async function upcomingExercise(blueprint: WeightedExerciseBlueprint, latest?: RecordedWeightedExercise) {
     if (latest) {
       store(performed('Day', [latest]));
     }
@@ -288,7 +288,11 @@ describe('SessionService progressive overload', () => {
       makeService().getUpcomingSessions([new SessionBlueprint('Day', [blueprint], '')]),
       1,
     );
-    const exercise = session!.recordedExercises[0] as RecordedWeightedExercise;
+    return session!.recordedExercises[0] as RecordedWeightedExercise;
+  }
+
+  async function upcomingWeights(blueprint: WeightedExerciseBlueprint, latest?: RecordedWeightedExercise) {
+    const exercise = await upcomingExercise(blueprint, latest);
     return exercise.potentialSets.map((s) => s.weight.value.toNumber());
   }
 
@@ -344,6 +348,42 @@ describe('SessionService progressive overload', () => {
     const lastWeek = makeRecordedExercise(blueprint, [10, 10], new Weight(60, 'kilograms'));
 
     expect(await upcomingWeights(blueprint, lastWeek)).toEqual([60, 60]);
+  });
+
+  it('carries each side forward at its own weight', async () => {
+    const blueprint = makeWeightedBlueprint({ sets: 2, unilateral: true, progression: [] });
+    const lastWeek = makeRecordedExercise(blueprint, [10, 10, 10, 10])
+      .withWeight(0, new Weight(30, 'kilograms'), 'thisSide')
+      .withWeight(1, new Weight(27.5, 'kilograms'), 'thisSide');
+
+    expect(await upcomingWeights(blueprint, lastWeek)).toEqual([30, 27.5, 30, 27.5]);
+  });
+
+  it('progresses a side that hit every target while the other holds', async () => {
+    const blueprint = makeWeightedBlueprint({ sets: 2, unilateral: true });
+    const lastWeek = makeRecordedExercise(blueprint, [10, 10, 10, 9], new Weight(60, 'kilograms'));
+
+    expect(await upcomingWeights(blueprint, lastWeek)).toEqual([62.5, 60, 62.5, 60]);
+  });
+
+  it('keeps the side tags on the new session', async () => {
+    const blueprint = makeWeightedBlueprint({ sets: 2, unilateral: true });
+    const [session] = await collect(
+      makeService().getUpcomingSessions([new SessionBlueprint('Day', [blueprint], '')]),
+      1,
+    );
+    const exercise = session!.recordedExercises[0] as RecordedWeightedExercise;
+    expect(exercise.potentialSets.map((s) => s.side)).toEqual(['left', 'right', 'left', 'right']);
+  });
+
+  it('maps slot to slot when the previous performance ran longer than the plan', async () => {
+    const blueprint = makeWeightedBlueprint({ sets: 1, unilateral: true, progression: [] });
+    // Four slots against a one-set plan: the extras still carry, and read the last planned target.
+    const lastWeek = makeRecordedExercise(blueprint, [10, 10, 10, 10], new Weight(40, 'kilograms'));
+
+    const exercise = await upcomingExercise(blueprint, lastWeek);
+    expect(exercise.potentialSets.map((s) => s.weight.value.toNumber())).toEqual([40, 40, 40, 40]);
+    expect(exercise.potentialSets.map((s) => s.target.max)).toEqual([10, 10, 10, 10]);
   });
 });
 

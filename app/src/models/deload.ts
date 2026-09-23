@@ -22,10 +22,13 @@ export function deloadSetCount(sets: number, percent: number): number {
   return Math.max(1, Math.ceil((sets * percent) / 100));
 }
 
+/** Keeps `count` sets, logged ones first. A set with either side logged keeps both sides. */
 function withSetsKept(exercise: RecordedWeightedExercise, count: number): RecordedWeightedExercise {
+  const isLogged = (group: number[]) => group.some((index) => exercise.potentialSets[index]!.isComplete);
   let unloggedSetsToKeep = Math.max(1, count) - exercise.completedSetCount;
+  const kept = new Set(exercise.setGroups.filter((group) => isLogged(group) || unloggedSetsToKeep-- > 0).flat());
   return exercise.with({
-    potentialSets: exercise.potentialSets.filter((set) => set.isComplete || unloggedSetsToKeep-- > 0),
+    potentialSets: exercise.potentialSets.filter((_, index) => kept.has(index)),
   });
 }
 
@@ -41,7 +44,7 @@ function lighterWeight(weight: Weight, percent: number, step: BigNumber): Weight
 }
 
 export function deloadExercise(exercise: RecordedWeightedExercise, settings: DeloadSettings): RecordedWeightedExercise {
-  const setCount = exercise.potentialSets.length;
+  const setCount = exercise.setGroups.length;
   return match(settings.style)
     .with('unchanged', () => exercise)
     .with('fewerSets', () => withSetsKept(exercise, deloadSetCount(setCount, settings.setsPercent)))
@@ -100,7 +103,7 @@ export function deloadDifference(
     return { type: 'weight', normal: normal.maxWeight };
   }
   if (exercise.potentialSets.length !== normal.potentialSets.length) {
-    return { type: 'sets', normal: normal.potentialSets.length };
+    return { type: 'sets', normal: normal.setGroups.length };
   }
   return undefined;
 }

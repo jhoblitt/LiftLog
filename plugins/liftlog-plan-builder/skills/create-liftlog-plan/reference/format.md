@@ -86,6 +86,7 @@ Read these first. They are the reason most generated plans fail to import.
 | `notes`            | string  | Cues or instructions. `""` if none.                                                                                     |
 | `link`             | string  | A URL explaining the movement. **Leave as `""` unless the user gave you a specific link** - do not invent or guess URLs. |
 | `resistance`       | string  | Where the load comes from. See below.                                                                                   |
+| `unilateral`       | boolean | Optional, default `false`. Performed one side at a time: each planned set is logged twice, left and right. See below. |
 | `progression`      | array   | Automatic progression rules, possibly empty. See below.                                                                 |
 
 ### Planned sets
@@ -127,6 +128,13 @@ Where the load on the movement comes from. One of:
 
 Use `"none"` whenever added weight is not part of the exercise - `"none"` is better than `"external"` with a
 weight of zero, which pollutes the stats with a zero-weight line.
+
+### Sides
+
+`unilateral: true` marks an exercise that is performed one side at a time - single-arm rows, split
+squats, single-leg press. `plannedSets` still describes one side: three entries means three sets per
+arm. The app logs each set twice, left then right, each with its own reps and weight, and progresses
+each side on its own. Leave it out (or `false`) for anything done with both sides at once.
 
 ### Rest
 

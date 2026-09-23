@@ -9,6 +9,7 @@ import {
   CardioExerciseBlueprint,
   CardioExerciseSetBlueprint,
   ProgressionRule,
+  Side,
 } from '@/models/blueprint-models';
 import { Weight } from '@/models/weight';
 import { Session } from '@/models/session-models/session';
@@ -88,25 +89,33 @@ export function filledPotentialSet(
   weight = new Weight(100, 'kilograms'),
   target: RepsTarget = { min: 10, max: 10 },
   power?: number,
+  side?: Side,
 ) {
   return PotentialSet.of({
     set: RecordedSet.of({ repsCompleted: reps, completionDateTime: time, power }),
     weight,
     target,
+    side,
   });
 }
 
 /** A set loaded but not yet logged — the state every set starts a session in. */
-export function emptyPotentialSet(weight: Weight | number = 100, target: RepsTarget = { min: 10, max: 10 }) {
+export function emptyPotentialSet(
+  weight: Weight | number = 100,
+  target: RepsTarget = { min: 10, max: 10 },
+  side?: Side,
+) {
   return PotentialSet.of({
     weight: typeof weight === 'number' ? new Weight(weight, 'kilograms') : weight,
     target,
+    side,
   });
 }
 
 /**
  * An exercise with the given reps logged against its blueprint's targets, the way the app seeds a
- * session. Pass `undefined` for a set that was never filled out.
+ * session. Pass `undefined` for a set that was never filled out. A split blueprint takes one entry
+ * per slot: left, right, left, right.
  */
 export function makeRecordedExercise(
   blueprint: WeightedExerciseBlueprint,
@@ -118,7 +127,10 @@ export function makeRecordedExercise(
     blueprint,
     reps.map((r, index) => {
       const target = blueprint.repsTargetForSet(index);
-      return r === undefined ? emptyPotentialSet(weight, target) : filledPotentialSet(r, at(index), weight, target);
+      const side = blueprint.sideOf(index);
+      return r === undefined
+        ? emptyPotentialSet(weight, target, side)
+        : filledPotentialSet(r, at(index), weight, target, undefined, side);
     }),
     undefined,
   );

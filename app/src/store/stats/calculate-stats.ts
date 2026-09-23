@@ -58,7 +58,7 @@ export function calculateStats(
       sessionTotal +
       session.recordedExercises.reduce((exerciseTotal, exercise) => {
         if (exercise instanceof RecordedWeightedExercise) {
-          return exerciseTotal + exercise.potentialSets.filter((set) => set.set !== undefined).length;
+          return exerciseTotal + exercise.completedSetCount;
         }
         return exerciseTotal + exercise.sets.filter((set) => set.completionDateTime !== undefined).length;
       }, 0),

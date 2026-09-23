@@ -984,12 +984,23 @@ var require_validate_schema = __commonJS({
             errors++;
           }
         }
+        if (data.unilateral !== void 0) {
+          if (typeof data.unilateral !== "boolean") {
+            const err20 = { instancePath: instancePath + "/unilateral", schemaPath: "#/properties/unilateral/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            if (vErrors === null) {
+              vErrors = [err20];
+            } else {
+              vErrors.push(err20);
+            }
+            errors++;
+          }
+        }
       } else {
-        const err20 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err21 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err20];
+          vErrors = [err21];
         } else {
-          vErrors.push(err20);
+          vErrors.push(err21);
         }
         errors++;
       }

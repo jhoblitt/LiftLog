@@ -5,7 +5,7 @@ import {
   CardioExerciseBlueprint,
   applyProgression,
 } from '@/models/blueprint-models';
-import { Weight, WeightUnit } from '@/models/weight';
+import { WeightUnit } from '@/models/weight';
 import {
   PotentialSet,
   RecordedCardioExercise,
@@ -120,21 +120,29 @@ export function nextRecordedExercise(
   const weightedLastExercise = lastExercise instanceof RecordedWeightedExercise ? lastExercise : undefined;
   const potentialSets: PotentialSet[] = match(weightedLastExercise)
     .returnType<PotentialSet[]>()
-    .with(undefined, () =>
-      e.plannedSets.map((s) => new PotentialSet(undefined, new Weight(0, defaultWeightUnit), s.reps)),
-    )
+    .with(undefined, () => RecordedWeightedExercise.empty(e, defaultWeightUnit).potentialSets)
     // Where reps are what advances, the target carries forward alongside the weight so the
     // lineage keeps what a rule won for it. Where they are a fixed prescription it is re-seeded
     // from the plan, because the only thing that could have changed it is an edit to the plan -
     // and that edit already had its own say in the save-changes dialog.
     .otherwise((x) =>
-      x.potentialSets.map(
-        (ps, index) =>
-          new PotentialSet(undefined, ps.weight, e.repsAreProgressed ? ps.target : e.repsTargetForSet(index)),
+      x.potentialSets.map((ps, index) =>
+        PotentialSet.of({
+          weight: ps.weight,
+          target: e.repsAreProgressed ? ps.target : e.repsTargetForSet(index),
+          side: ps.side ?? e.sideOf(index),
+        }),
       ),
     );
   const newExercise = new RecordedWeightedExercise(e, potentialSets, undefined);
-  return weightedLastExercise?.isSuccessForProgressiveOverload
-    ? applyProgression(e.progression, newExercise)
-    : newExercise;
+  if (!weightedLastExercise) {
+    return newExercise;
+  }
+  // Each lineage earns its own move: on a split exercise a side that hit every target climbs
+  // while the other holds.
+  return weightedLastExercise.partitions.reduce(
+    (ex, partition) =>
+      weightedLastExercise.isSuccessWithin(partition) ? applyProgression(e.progression, ex, partition) : ex,
+    newExercise,
+  );
 }

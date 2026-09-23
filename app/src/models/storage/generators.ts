@@ -76,6 +76,7 @@ const WeightedExerciseBlueprintGenerator = fc
     notes: fc.string(),
     link: fc.webUrl(),
     trackPower: fc.boolean(),
+    unilateral: fc.boolean(),
   })
   .map((x) => WeightedExerciseBlueprint.empty().with(x));
 
@@ -150,6 +151,7 @@ const PotentialSetGenerator = fc
       nil: undefined,
     }),
     weight: WeightGenerator,
+    side: optional(fc.constantFrom('left' as const, 'right' as const)),
   })
   .map(PotentialSet.of);
 

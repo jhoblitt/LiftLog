@@ -24,6 +24,7 @@ import type {
   ProgressionRuleJSON,
   RecordedExerciseJSON,
   ResistanceJSON,
+  SideJSON,
 } from '@/models/storage/versions/latest';
 import type { WeightUnitJSON } from '@/models/storage/versions/libs/weight';
 import { and, eq, SQL, sql } from 'drizzle-orm';
@@ -104,6 +105,7 @@ export const recordedExercisesSchema = sqliteTable(
     supersetWithNext: integer({ mode: 'boolean' }),
     resistance: text().$type<ResistanceJSON>(),
     trackPower: integer({ mode: 'boolean' }),
+    unilateral: integer({ mode: 'boolean' }),
     plannedSets: text({ mode: 'json' }).$type<PlannedSetJSON[]>(),
     progression: text({ mode: 'json' }).$type<ProgressionRuleJSON[]>(),
     bestOneRepMaxKg: real(),
@@ -137,6 +139,7 @@ export const weightedSetsSchema = sqliteTable(
     completedAt: text().$type<OffsetDateTimeJSON>(),
     completedAtMs: integer(),
     power: integer(),
+    side: text().$type<SideJSON>(),
   },
   (table) => [
     primaryKey({ columns: [table.sessionId, table.exerciseOrd, table.ord] }),

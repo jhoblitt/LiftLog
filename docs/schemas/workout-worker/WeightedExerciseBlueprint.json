@@ -44,6 +44,10 @@
     "trackPower": {
       "type": "boolean",
       "description": "When true, the app prompts for and records the peak power (watts) of each completed set, for equipment with a power readout (e.g. Keiser functional trainers)."
+    },
+    "unilateral": {
+      "type": "boolean",
+      "description": "When true, the exercise is performed one side at a time: every planned set is logged twice, left then right, each with its own reps and weight (e.g. single-arm rows, split squats)."
     }
   },
   "required": [

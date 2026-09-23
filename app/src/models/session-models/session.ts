@@ -4,6 +4,7 @@ import {
   plannedSetsEqual,
   repsTargetsEqual,
   SessionBlueprint,
+  SetSlot,
   WeightedExerciseBlueprint,
 } from '@/models/blueprint-models';
 import { TemporalComparer } from '@/models/comparers';
@@ -74,15 +75,7 @@ export class Session {
   static getEmptySession(blueprint: SessionBlueprint, defaultWeightUnit: WeightUnit): Session {
     function getNextExercise(e: ExerciseBlueprint) {
       return match(e)
-        .with(
-          P.instanceOf(WeightedExerciseBlueprint),
-          (we) =>
-            new RecordedWeightedExercise(
-              we,
-              we.plannedSets.map((s) => new PotentialSet(undefined, new Weight(0, defaultWeightUnit), s.reps)),
-              undefined,
-            ),
-        )
+        .with(P.instanceOf(WeightedExerciseBlueprint), (we) => RecordedWeightedExercise.empty(we, defaultWeightUnit))
         .with(P.instanceOf(CardioExerciseBlueprint), (ce) => RecordedCardioExercise.empty(ce))
         .exhaustive();
     }
@@ -189,21 +182,7 @@ export class Session {
           exerciseIndex,
           weightedExistingExercise.with({
             blueprint: storedBlueprint as WeightedExerciseBlueprint,
-            // A set you already logged was chasing the target it was chasing, so only unrecorded
-            // sets take the edited blueprint's targets - and only where the edit actually moved
-            // them. A carried target can sit above what the plan asks for, and changing the notes
-            // is not a request to hand that back.
-            potentialSets: (newBlueprint as WeightedExerciseBlueprint).plannedSets.map((planned, index) => {
-              const existing = weightedExistingExercise.potentialSets.at(index);
-              if (!existing) {
-                return new PotentialSet(undefined, weightedExistingExercise.maxWeight, planned.reps);
-              }
-              const plannedBefore = weightedExistingExercise.blueprint.repsTargetForSet(index);
-              if (existing.set || repsTargetsEqual(planned.reps, plannedBefore)) {
-                return existing;
-              }
-              return existing.with({ target: planned.reps });
-            }),
+            potentialSets: reconcileSlots(weightedExistingExercise, newBlueprint as WeightedExerciseBlueprint),
           }),
         );
       }
@@ -656,7 +635,7 @@ export class Session {
 }
 
 function blueprintWithPerformedSets(exercise: RecordedWeightedExercise): WeightedExerciseBlueprint {
-  return exercise.blueprint.withSets(exercise.potentialSets.length);
+  return exercise.blueprint.withSets(exercise.setGroups.length);
 }
 
 /**
@@ -668,7 +647,7 @@ function blueprintWithPlannedSetCount(
   edited: WeightedExerciseBlueprint,
 ): WeightedExerciseBlueprint {
   const planned = exercise.blueprint.plannedSets;
-  const shownCount = Math.min(exercise.potentialSets.length, edited.plannedSets.length);
+  const shownCount = Math.min(exercise.setGroups.length, edited.plannedSets.length);
   const repsEdited = !plannedSetsEqual(
     edited.plannedSets.slice(0, shownCount),
     blueprintWithPerformedSets(exercise).plannedSets.slice(0, shownCount),
@@ -684,3 +663,42 @@ export const EmptySession: Session = new Session(
   undefined,
   undefined,
 );
+
+/**
+ * The set list for an edited blueprint, keeping what was already logged. A slot claims the existing
+ * set that performs the same planned set on the same side. Switching the split on, the left slot
+ * claims the untagged set and the right slot starts empty at its partner's weight and target;
+ * switching it off, the untagged slot claims the left set and the right side's sets go, the same loss
+ * as cutting the set count. A set you already logged was chasing the target it was chasing, so only
+ * unlogged slots take the edited blueprint's targets, and only where the edit actually moved them.
+ */
+function reconcileSlots(existing: RecordedWeightedExercise, blueprint: WeightedExerciseBlueprint): PotentialSet[] {
+  const existingSlots = existing.potentialSets.map((set, index) => ({
+    set,
+    index,
+    plannedIndex: existing.blueprint.plannedIndexOf(index),
+    side: set.side ?? existing.blueprint.sideOf(index),
+  }));
+  return blueprint.slots().map((slot: SetSlot, slotIndex) => {
+    const sameSet = existingSlots.filter((e) => e.plannedIndex === slot.plannedIndex);
+    const claimed =
+      sameSet.find((e) => e.side === slot.side) ??
+      sameSet.find((e) => e.side === undefined && slot.side === 'left') ??
+      sameSet.find((e) => e.side === 'left' && slot.side === undefined);
+    const planned = blueprint.repsTargetForSet(slotIndex);
+    if (!claimed) {
+      // The new side of a set that was just split starts at its partner's weight and target; an
+      // added set at the heaviest weight in play and the plan's target.
+      const partner = sameSet[0]?.set;
+      return PotentialSet.of({
+        weight: partner?.weight ?? existing.maxWeight,
+        target: partner?.target ?? planned,
+        side: slot.side,
+      });
+    }
+    const plannedBefore = existing.blueprint.repsTargetForSet(claimed.index);
+    const kept =
+      claimed.set.set || repsTargetsEqual(planned, plannedBefore) ? claimed.set : claimed.set.with({ target: planned });
+    return kept.with({ side: slot.side });
+  });
+}

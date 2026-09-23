@@ -94,6 +94,12 @@ export interface WeightedExerciseBlueprintJSON {
    * (e.g. Keiser functional trainers).
    */
   trackPower?: boolean;
+  /**
+   * When true, the exercise is performed one side at a time: every planned set is
+   * logged twice, left then right, each with its own reps and weight
+   * (e.g. single-arm rows, split squats).
+   */
+  unilateral?: boolean;
 }
 
 export type ResistanceJSON = 'none' | 'external' | 'bodyweight';

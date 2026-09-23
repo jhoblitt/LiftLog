@@ -141,6 +141,13 @@
       "when": 1797461631901,
       "tag": "0019_session_power",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797461711978,
+      "tag": "0020_session_sides",
+      "breakpoints": true
     }
   ]
 }

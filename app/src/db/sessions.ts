@@ -161,6 +161,7 @@ export function sessionToRows(session: Session): SessionRows {
         supersetWithNext: blueprint.supersetWithNext,
         resistance: blueprint.resistance,
         trackPower: blueprint.trackPower ?? false,
+        unilateral: blueprint.unilateral ?? false,
         plannedSets: blueprint.plannedSets,
         progression: blueprint.progression,
       });
@@ -175,6 +176,7 @@ export function sessionToRows(session: Session): SessionRows {
           completedAt: set.set?.completionDateTime ?? null,
           completedAtMs: set.set ? toEpochMs(set.set.completionDateTime) : null,
           power: set.set?.power ?? null,
+          side: set.side ?? null,
         }),
       );
       return;
@@ -186,6 +188,7 @@ export function sessionToRows(session: Session): SessionRows {
       supersetWithNext: null,
       resistance: null,
       trackPower: null,
+      unilateral: null,
       plannedSets: null,
       progression: null,
     });
@@ -208,12 +211,14 @@ function weightedExerciseFromRows(exercise: RecordedExerciseRow, sets: WeightedS
       supersetWithNext: required(exercise.supersetWithNext, 'supersetWithNext'),
       resistance: required(exercise.resistance, 'resistance'),
       trackPower: exercise.trackPower ?? false,
+      unilateral: exercise.unilateral ?? false,
       plannedSets: required(exercise.plannedSets, 'plannedSets'),
       progression: required(exercise.progression, 'progression'),
     },
     potentialSets: sets.map((set) => ({
       target: { reps: { min: set.targetMin, max: set.targetMax } },
       weight: { value: set.weightValue, unit: set.weightUnit },
+      side: set.side ?? undefined,
       set:
         set.repsCompleted === null
           ? undefined

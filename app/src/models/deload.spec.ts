@@ -15,6 +15,7 @@ import {
   emptyPotentialSet,
   filledPotentialSet,
   makeCardioBlueprint,
+  makeRecordedExercise,
   makeSession,
   makeWeightedBlueprint,
 } from '@/models/session-models/__test__/helpers';
@@ -266,5 +267,61 @@ describe('deloadDifference', () => {
     const normal = exerciseOf([100]);
 
     expect(deloadDifference(normal, normal)).toBeUndefined();
+  });
+});
+
+describe('deloading a split exercise', () => {
+  const split = (sets: number, reps: (number | undefined)[], resistance: 'external' | 'none' = 'external') =>
+    makeRecordedExercise(makeWeightedBlueprint({ sets, unilateral: true, resistance, progression: [] }), reps);
+  const sides = (exercise: RecordedWeightedExercise) => exercise.potentialSets.map((set) => set.side);
+
+  it('keeps whole sets, both sides of each, for fewer sets', () => {
+    const deloaded = deloadExercise(
+      split(
+        4,
+        Array.from({ length: 8 }, () => undefined),
+      ),
+      fewer,
+    );
+
+    expect(sides(deloaded)).toEqual(['left', 'right', 'left', 'right']);
+  });
+
+  it('keeps the other side of a set that is half logged', () => {
+    const deloaded = deloadExercise(split(3, [10, undefined, undefined, undefined, undefined, undefined]), fewer);
+
+    expect(sides(deloaded)).toEqual(['left', 'right', 'left', 'right']);
+    expect(deloaded.potentialSets.map((set) => set.isComplete)).toEqual([true, false, false, false]);
+  });
+
+  it('drops a whole set from a split exercise that lifts no weight', () => {
+    const deloaded = deloadExercise(
+      split(
+        3,
+        Array.from({ length: 6 }, () => undefined),
+        'none',
+      ),
+      lighter,
+    );
+
+    expect(sides(deloaded)).toEqual(['left', 'right', 'left', 'right']);
+  });
+
+  it('reports the normal set count in sets, not sides', () => {
+    const normal = split(
+      3,
+      Array.from({ length: 6 }, () => undefined),
+    );
+
+    expect(deloadDifference(deloadExercise(normal, fewer), normal)).toEqual({ type: 'sets', normal: 3 });
+  });
+
+  it('puts back both sides of the sets a deload removed', () => {
+    const normal = split(
+      3,
+      Array.from({ length: 6 }, () => undefined),
+    );
+
+    expect(sides(restoreNormalExercise(deloadExercise(normal, fewer), normal))).toEqual(sides(normal));
   });
 });

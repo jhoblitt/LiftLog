@@ -53,11 +53,16 @@ export interface RecordedWeightedExerciseJSON {
   notes?: string | undefined;
 }
 
+/** Mirrors `Side` in the blueprint models. */
+export type SideJSON = 'left' | 'right';
+
 export interface PotentialSetJSON {
   /** The target this session is chasing for the set, seeded from the blueprint and then its own. */
   target: PlannedSetJSON;
   set?: RecordedSetJSON | undefined;
   weight: WeightJSON;
+  /** Which side of a split exercise this slot is for; absent on a bilateral exercise. */
+  side?: SideJSON | undefined;
 }
 
 export interface RecordedSetJSON {
