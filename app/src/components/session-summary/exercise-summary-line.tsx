@@ -50,6 +50,7 @@ export function ExerciseSummaryLine({
             isFilled,
             showWeight,
             bodyweightLabel: t('exercise.short_bodyweight.label'),
+            sideLabels: { left: t('exercise.side.left.short'), right: t('exercise.side.right.short') },
           })}
         </AppText>
       )}
@@ -58,6 +59,7 @@ export function ExerciseSummaryLine({
 }
 
 function SetRuns(props: { exercise: RecordedWeightedExercise; isFilled: boolean; showWeight: boolean }) {
+  const { t } = useTranslate();
   const { exercise } = props;
   const showsWeight = props.showWeight && exercise.tracksResistance;
   const usesBodyweight = exercise.blueprint.resistance === 'bodyweight';
@@ -67,6 +69,13 @@ function SetRuns(props: { exercise: RecordedWeightedExercise; isFilled: boolean;
     <View style={{ maxWidth: STRIP_MAX_WIDTH, alignItems: 'flex-end', gap: spacing[1] }}>
       {runs.map((run, index) => (
         <View key={index} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing[2] }}>
+          {run.side && (
+            <View style={{ height: spacing[6], justifyContent: 'center' }}>
+              <AppText variant="bodyMedium" color="onSurfaceVariant" testID="summary-run-side">
+                {t(run.side === 'left' ? 'exercise.side.left.short' : 'exercise.side.right.short')}
+              </AppText>
+            </View>
+          )}
           {showsWeight && (usesBodyweight || !run.weight.value.isZero()) && (
             <View style={{ height: spacing[6], justifyContent: 'center' }}>
               <WeightFormat

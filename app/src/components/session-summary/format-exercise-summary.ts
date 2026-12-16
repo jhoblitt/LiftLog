@@ -1,4 +1,4 @@
-import { formatRepsTarget, uniformTarget } from '@/models/blueprint-models';
+import { formatRepsTarget, Side, Sides, uniformTarget } from '@/models/blueprint-models';
 import { RecordedExercise, RecordedWeightedExercise, Session } from '@/models/session-models';
 import { Weight } from '@/models/weight';
 import { formatDistance } from '@/utils/distance';
@@ -14,16 +14,29 @@ import { localeDisplayFormatBigNumber } from '@/utils/locale-bignumber';
  */
 export function formatExerciseSummary(
   exercise: RecordedExercise,
-  options: { isFilled: boolean; showWeight: boolean; bodyweightLabel: string },
+  options: { isFilled: boolean; showWeight: boolean; bodyweightLabel: string; sideLabels: Record<Side, string> },
 ): string {
   if (exercise instanceof RecordedWeightedExercise) {
     const usesBodyweight = exercise.blueprint.resistance === 'bodyweight';
     // An exercise with no load has nothing to say about one.
     const showWeight = options.showWeight && exercise.tracksResistance;
     const label = options.bodyweightLabel;
+    const split = exercise.potentialSets.some((set) => set.side !== undefined);
     const summary = options.isFilled
-      ? formatRuns(filledRuns(exercise, showWeight, usesBodyweight, label))
-      : formatPlanned(exercise, showWeight, usesBodyweight, label);
+      ? split
+        ? Sides.map((side) => ({ side, runs: filledRuns(exercise, showWeight, usesBodyweight, label, side) }))
+            .filter(({ runs }) => runs.length)
+            .map(({ side, runs }) => `${options.sideLabels[side]} ${formatRuns(runs)}`)
+            // One side per line: the summary column is narrow, and a wrapped one-liner breaks mid-run.
+            .join('\n')
+        : formatRuns(filledRuns(exercise, showWeight, usesBodyweight, label))
+      : formatPlanned(
+          exercise,
+          showWeight,
+          usesBodyweight,
+          label,
+          split ? `${options.sideLabels.left}/${options.sideLabels.right}` : undefined,
+        );
     // Watts are a per-set peak, so one line carries the best of them rather than one per run.
     const maxPower = options.isFilled ? exercise.maxPower : undefined;
     return maxPower === undefined ? summary : `${summary} · ${maxPower} W`;
@@ -76,10 +89,11 @@ function filledRuns(
   showWeight: boolean,
   usesBodyweight: boolean,
   bodyweightLabel: string,
+  side?: Side,
 ): SetRun[] {
   return runsOf(
     exercise.potentialSets
-      .filter((potentialSet) => potentialSet.set)
+      .filter((potentialSet) => potentialSet.set && (side === undefined || potentialSet.side === side))
       .map((potentialSet) => ({
         label: potentialSet.set!.repsCompleted.toString(),
         weight: weightOf(potentialSet.weight, showWeight, usesBodyweight, bodyweightLabel),
@@ -103,18 +117,26 @@ function bodyweightWeightLabel(weight: Weight, bodyweightLabel: string): string 
  *
  * Targets come off the sets rather than the blueprint, since a rule that has climbed the reps leaves the
  * plan's numbers behind and the card would otherwise promise a session you are not about to do.
+ *
+ * A split exercise is marked once, `L/R`, and its shape counts one side.
  */
 function formatPlanned(
   exercise: RecordedWeightedExercise,
   showWeight: boolean,
   usesBodyweight: boolean,
   bodyweightLabel: string,
+  sideMarker?: string,
 ): string {
   const sets = exercise.potentialSets;
-  const targets = sets.map((_, index) => exercise.repsTargetForSet(index));
+  // One entry per planned set: a split exercise's shape is one side's, its weights span both.
+  const shapeIndices = sets.flatMap((_, index) => (sideMarker && exercise.sideOf(index) === 'right' ? [] : [index]));
+  const targets = shapeIndices.map((index) => exercise.repsTargetForSet(index));
   const uniform = uniformTarget(targets.map((reps) => ({ reps })));
-  const shape =
-    uniform === undefined ? targets.map(formatRepsTarget).join('/') : `${sets.length} × ${formatRepsTarget(uniform)}`;
+  const shape = `${sideMarker ? `${sideMarker} ` : ''}${
+    uniform === undefined
+      ? targets.map(formatRepsTarget).join('/')
+      : `${shapeIndices.length} × ${formatRepsTarget(uniform)}`
+  }`;
 
   if (usesBodyweight) {
     if (!showWeight) {

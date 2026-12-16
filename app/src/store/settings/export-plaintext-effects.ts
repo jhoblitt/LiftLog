@@ -65,6 +65,7 @@ class ExportedSetCsvRow {
     public Reps: number,
     public TargetReps: number,
     public Notes: string,
+    public Side: string,
   ) {}
   static fromModel(session: Session, exercise: RecordedExercise): ExportedSetCsvRow[] {
     // TODO: What do we do about cardio?
@@ -86,6 +87,7 @@ class ExportedSetCsvRow {
             set.set!.repsCompleted,
             exercise.repsTargetForSet(index).max,
             exercise.notes ?? '',
+            set.side ?? '',
           ),
       );
   }

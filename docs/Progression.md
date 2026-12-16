@@ -80,6 +80,15 @@ up, and you want one or the other, not both.
 If you set a rep range _and_ a reps rule whose limit is the top of that range, the reps rule can never
 move and does nothing at all.
 
+## Left and right sides
+
+An exercise set to **Log each side separately** records every set twice, left then right, each with
+its own weight and reps. Each side is its own lineage: its weight carries over on its own, and the
+progressive overload rules judge and move each side by itself, so a side that hit every target climbs
+while the other holds. "First", "middle" and "last" pick within a side. Turning the setting on or off
+changes the shape of the exercise and starts over from the plan, the same as changing the number of
+sets.
+
 ---
 
 For the code behind this: `progressionKey()` and `applyProgression` in

@@ -528,4 +528,79 @@ describe('calculateStats', () => {
       expect(squat.maxPowerPerSessionStatistics).toBeUndefined();
     });
   });
+
+  describe('per-side statistics', () => {
+    const range: LocalDateRange = { from: LocalDate.of(2025, 4, 1), to: LocalDate.of(2025, 4, 30) };
+
+    /** One split exercise, `left`/`right` as kg per planned set; `undefined` leaves that slot unlogged. */
+    function makeSplitSession(date: LocalDate, left: (number | undefined)[], right: (number | undefined)[]): Session {
+      const blueprint = makeBlueprint('Single-arm row', left.length, 10).with({ unilateral: true });
+      const baseTime = makeOffset(date);
+      const potentialSets = blueprint.slots().map((slot, index) => {
+        const kg = (slot.side === 'left' ? left : right)[slot.plannedIndex];
+        const target = blueprint.repsTargetForSet(index);
+        return kg === undefined
+          ? emptyPotentialSet(0, target, slot.side)
+          : filledPotentialSet(
+              10,
+              baseTime.plusSeconds(index * 60),
+              new Weight(kg, 'kilograms'),
+              target,
+              undefined,
+              slot.side,
+            );
+      });
+      const exercise = new RecordedWeightedExercise(blueprint, potentialSets, undefined);
+      return new Session('split', makeSessionBlueprint('Pull', [blueprint]), [exercise], date, undefined, undefined);
+    }
+
+    const makeSessionStats = (sessions: Session[]) =>
+      calculateStats(sessions, 'kilograms', range).weightedExerciseStats;
+    const bySideOf = (sessions: Session[]) =>
+      makeSessionStats(sessions).find((x) => x.exerciseName === 'Single-arm row')!;
+
+    it('draws one line per side, sharing x-axis points', () => {
+      const stats = bySideOf([
+        makeSplitSession(LocalDate.of(2025, 4, 7), [30, 30], [27.5, 27.5]),
+        makeSplitSession(LocalDate.of(2025, 4, 14), [32.5, 32.5], [27.5, 30]),
+      ]);
+      const { load, max1RM } = stats.bySide!;
+      expect(load.left.title).toBe('left');
+      expect(load.left.statistics.map((x) => x.value?.value.toNumber())).toEqual([30, 32.5]);
+      expect(load.right.statistics.map((x) => x.value?.value.toNumber())).toEqual([27.5, 30]);
+      expect(load.right.maxValue.value.toNumber()).toBe(30);
+      expect(max1RM.left.statistics.map((x) => x.dateTime)).toEqual(load.left.statistics.map((x) => x.dateTime));
+      // The flat series still reports the best of both sides.
+      expect(stats.maxLiftedPerSessionStatistics.statistics.map((x) => x.value.value.toNumber())).toEqual([30, 32.5]);
+    });
+
+    it('leaves a point undefined for a side that logged nothing that session', () => {
+      const stats = bySideOf([makeSplitSession(LocalDate.of(2025, 4, 7), [30], [undefined])]);
+      expect(stats.bySide!.load.left.statistics.map((x) => x.value?.value.toNumber())).toEqual([30]);
+      expect(stats.bySide!.load.right.statistics.map((x) => x.value)).toEqual([undefined]);
+    });
+
+    it('has no per-side block for a bilateral history, and skips bilateral sessions in a mixed one', () => {
+      expect(
+        makeSessionStats([makeSession(LocalDate.of(2025, 4, 7), 'Squat', 100)]).find((x) => x.exerciseName === 'Squat')!
+          .bySide,
+      ).toBeUndefined();
+
+      const mixed = calculateStats(
+        [
+          makeSession(LocalDate.of(2025, 4, 7), 'Single-arm row', 50),
+          makeSplitSession(LocalDate.of(2025, 4, 14), [30], [27.5]),
+        ],
+        'kilograms',
+        range,
+      ).weightedExerciseStats.find((x) => x.exerciseName === 'Single-arm row')!;
+      expect(mixed.maxLiftedPerSessionStatistics.statistics).toHaveLength(2);
+      expect(mixed.maxLiftedPerSessionStatistics.statistics.map((x) => x.dateTime.toLocalDate().toString())).toEqual([
+        '2025-04-07',
+        '2025-04-14',
+      ]);
+      expect(mixed.bySide!.load.left.statistics).toHaveLength(1);
+      expect(mixed.bySide!.load.right.statistics).toHaveLength(1);
+    });
+  });
 });

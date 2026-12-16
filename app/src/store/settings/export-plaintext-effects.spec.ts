@@ -61,6 +61,17 @@ function makeFileExportService(): MockedObject<FileExportService> {
   };
 }
 
+async function exportCsvRows(sessions: Session[]): Promise<string[]> {
+  const fileExportService = makeFileExportService();
+  const testBed = createAddEffectTestBed({
+    services: { db: await createTestDb(sessions), fileExportService },
+  });
+  addExportPlaintextEffects(testBed.addEffect);
+  await testBed.dispatchHandled(exportPlainText({ format: 'CSV' }));
+  const [, bytes] = fileExportService.exportBytes.mock.calls[0]!;
+  return new TextDecoder().decode(bytes).trim().split(/\r?\n/);
+}
+
 describe('export-plaintext-effects', () => {
   // ─── CSV export ───────────────────────────────────────────────────────────────
   describe('addExportPlaintextEffects - CSV', () => {
@@ -222,6 +233,17 @@ describe('export-plaintext-effects', () => {
       const lines = csv.trim().split('\n').filter(Boolean);
       // header + 4 data rows (2 sets × 2 sessions)
       expect(lines).toHaveLength(5);
+    });
+
+    it('labels each side of a split exercise and leaves the column empty otherwise', async () => {
+      const bp = makeWeightedBlueprint({ name: 'Single-arm row', sets: 1, unilateral: true });
+      const split = makeRecordedExercise(bp, [10, 9], new Weight(30, 'kilograms'), (i) => t.plusSeconds(i * 60));
+      const rows = await exportCsvRows([makeSession([makeWeightedExercise('Bench Press', 1), split])]);
+
+      expect(rows[0]).toContain('SessionId,Timestamp,Exercise,Weight,WeightUnit,Reps,TargetReps,Notes,Side');
+      expect(rows.find((r) => r.includes('Bench Press'))).toMatch(/,10,10,,$/);
+      expect(rows.find((r) => r.includes(',30,kg,10,'))).toMatch(/,left$/);
+      expect(rows.find((r) => r.includes(',30,kg,9,'))).toMatch(/,right$/);
     });
   });
 

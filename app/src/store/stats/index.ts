@@ -21,7 +21,7 @@ export interface TimeTrackedStatistic<T> {
 }
 
 // We use this to ensure that when showing multiple series with disparate data, we can ensure that the x axis points are properly aligned
-interface OptionalTimeTrackedStatistic<T> {
+export interface OptionalTimeTrackedStatistic<T> {
   dateTime: OffsetDateTime;
   value: T | undefined;
 }
@@ -54,6 +54,8 @@ export interface WeightedExerciseStatistics {
   /** Peak watts per session; absent for an exercise that has never logged power. */
   maxPowerPerSessionStatistics: StatisticOverTime<number> | undefined;
   repsStatistics: RepsBreakdownStatistics;
+  /** Per-side series; present once any session in range logged a side, absent for a bilateral history. */
+  bySide: BySideStatistics | undefined;
 }
 
 export interface StatisticOverTime<T> {
@@ -71,6 +73,19 @@ export interface OptionalStatisticOverTime<T> {
   statistics: OptionalTimeTrackedStatistic<T>[];
   maxValue: T;
   minValue: T;
+}
+
+/** One line per side over the same sessions; a session where a side logged nothing leaves its point undefined. */
+export interface SidedStatisticOverTime<T> {
+  left: OptionalStatisticOverTime<T>;
+  right: OptionalStatisticOverTime<T>;
+}
+
+/** The best set per session on each axis, per side; the chart picks the axis matching `primary`. */
+export interface BySideStatistics {
+  load: SidedStatisticOverTime<Weight>;
+  reps: SidedStatisticOverTime<number>;
+  max1RM: SidedStatisticOverTime<Weight>;
 }
 
 export interface HeaviestLift {

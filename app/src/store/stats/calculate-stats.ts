@@ -1,12 +1,15 @@
 import { PotentialSet, RecordedCardioExercise, RecordedWeightedExercise, Session } from '@/models/session-models';
-import { ExerciseBlueprint, MovementKey } from '@/models/blueprint-models';
+import { ExerciseBlueprint, MovementKey, Side, Sides } from '@/models/blueprint-models';
 import { LocalDateRange } from '@/models/time-models';
 import { Weight, WeightUnit } from '@/models/weight';
 import {
+  BySideStatistics,
   GranularStatisticView,
   HeaviestLift,
   OptionalStatisticOverTime,
+  OptionalTimeTrackedStatistic,
   RepsBreakdownStatistics,
+  SidedStatisticOverTime,
   StatisticOverTime,
   TimeTrackedStatistic,
   WeightedExerciseStatistics,
@@ -118,6 +121,13 @@ export function calculateStats(
     .map((g) => g.stat);
 
   // --- Exercise stats grouped by normalized exercise name ---
+  interface SideAcc {
+    load: OptionalTimeTrackedStatistic<Weight>[];
+    reps: OptionalTimeTrackedStatistic<number>[];
+    max1RM: OptionalTimeTrackedStatistic<Weight>[];
+  }
+  const emptySideAcc = (): SideAcc => ({ load: [], reps: [], max1RM: [] });
+
   interface ExerciseStatAcc {
     exerciseName: string;
     primary: StatAxis;
@@ -128,6 +138,7 @@ export function calculateStats(
     maxPowerStatistics: TimeTrackedStatistic<number>[];
     repsStatistics: RepsBreakdownStatistics;
     latestTime: OffsetDateTime;
+    sideStatistics: Record<Side, SideAcc>;
   }
   const exerciseStatsMap = new Map<MovementKey, ExerciseStatAcc>();
 
@@ -147,6 +158,7 @@ export function calculateStats(
           totalVolumeStatistics: [],
           maxPowerStatistics: [],
           latestTime: OffsetDateTime.MIN,
+          sideStatistics: { left: emptySideAcc(), right: emptySideAcc() },
         });
       }
       if (!(ex instanceof RecordedWeightedExercise)) {
@@ -219,6 +231,42 @@ export function calculateStats(
           value: maxPower,
         });
       }
+
+      // A split session gives both sides a point, so the two lines share their x axis; a bilateral
+      // session of the same movement stays out of the per-side series altogether.
+      const logged = ex.potentialSets.filter((ps) => ps.set);
+      if (logged.some((ps) => ps.side)) {
+        for (const side of Sides) {
+          const sets = logged.filter((ps) => ps.side === side);
+          const at = lastSet.set!.completionDateTime;
+          const best = <T>(values: T[], pick: (a: T, b: T) => boolean) =>
+            values.reduce<T | undefined>((a, b) => (a === undefined || pick(b, a) ? b : a), undefined);
+          const acc = exerciseStats.sideStatistics[side];
+          acc.load.push({
+            dateTime: at,
+            value: best(
+              sets.map((ps) => ex.effectiveWeight(ps, session.bodyweight)),
+              (a, b) => a.isGreaterThan(b),
+            ),
+          });
+          acc.reps.push({
+            dateTime: at,
+            value: best(
+              sets.map((ps) => ps.set!.repsCompleted),
+              (a, b) => a > b,
+            ),
+          });
+          acc.max1RM.push({
+            dateTime: at,
+            value: best(
+              sets
+                .filter((ps) => ps.set!.repsCompleted)
+                .map((ps) => calculateOneRepMax(ps, ex.effectiveWeight(ps, session.bodyweight))),
+              (a, b) => a.isGreaterThan(b),
+            ),
+          });
+        }
+      }
     }
   }
 
@@ -251,6 +299,7 @@ export function calculateStats(
           ? toStatisticOverTime(ex.maxPowerStatistics, powerOps)
           : undefined,
         repsStatistics: ex.repsStatistics,
+        bySide: ex.sideStatistics.left.load.length ? toBySide(ex.sideStatistics) : undefined,
       } satisfies WeightedExerciseStatistics;
     });
 
@@ -311,6 +360,20 @@ export function calculateStats(
 }
 
 /**
+ * The running min/max of `values` under `ops`. Zero is the "unset" sentinel for both extremes, so a
+ * genuine zero is replaced by the next value: the min of [0, 5] is 5.
+ */
+function foldExtremes<T>(values: T[], ops: QuantityOps<T>): { min: T; max: T } {
+  let max = ops.zero;
+  let min = ops.zero;
+  for (const value of values) {
+    if (ops.isGreaterThan(value, max) || ops.equals(max, ops.zero)) max = value;
+    if (ops.isGreaterThan(min, value) || ops.equals(min, ops.zero)) min = value;
+  }
+  return { min, max };
+}
+
+/**
  * Sort a series by time and roll up its extremes and total. Parametric over the axis's arithmetic,
  * so a rep count aggregates by the same code as a load without ever being treated as a mass.
  */
@@ -318,15 +381,11 @@ function toStatisticOverTime<T>(unsortedStats: TimeTrackedStatistic<T>[], ops: Q
   const statistics = Enumerable.from(unsortedStats)
     .orderBy((x) => x.dateTime.toString())
     .toArray();
-  let max = ops.zero;
-  let min = ops.zero;
-  let total = ops.zero;
-
-  for (const stat of statistics) {
-    if (ops.isGreaterThan(stat.value, max) || ops.equals(max, ops.zero)) max = stat.value;
-    if (ops.isGreaterThan(min, stat.value) || ops.equals(min, ops.zero)) min = stat.value;
-    total = ops.plus(total, stat.value);
-  }
+  const { min, max } = foldExtremes(
+    statistics.map((s) => s.value),
+    ops,
+  );
+  const total = statistics.reduce((accum, stat) => ops.plus(accum, stat.value), ops.zero);
   return {
     statistics,
     currentValue: statistics.at(-1)?.value ?? ops.zero,
@@ -334,6 +393,46 @@ function toStatisticOverTime<T>(unsortedStats: TimeTrackedStatistic<T>[], ops: Q
     maxValue: max,
     minValue: min,
   };
+}
+
+function toBySide(
+  sides: Record<
+    Side,
+    {
+      load: OptionalTimeTrackedStatistic<Weight>[];
+      reps: OptionalTimeTrackedStatistic<number>[];
+      max1RM: OptionalTimeTrackedStatistic<Weight>[];
+    }
+  >,
+): BySideStatistics {
+  const sided = <T>(
+    pick: (side: Side) => OptionalTimeTrackedStatistic<T>[],
+    ops: QuantityOps<T>,
+  ): SidedStatisticOverTime<T> => ({
+    left: toOptionalStatisticOverTime('left', pick('left'), ops),
+    right: toOptionalStatisticOverTime('right', pick('right'), ops),
+  });
+  return {
+    load: sided((side) => sides[side].load, loadOps),
+    reps: sided((side) => sides[side].reps, repsOps),
+    max1RM: sided((side) => sides[side].max1RM, loadOps),
+  };
+}
+
+/** As {@link toStatisticOverTime}, for a series with holes: the extremes come from the points that exist. */
+function toOptionalStatisticOverTime<T>(
+  title: string,
+  unsortedStats: OptionalTimeTrackedStatistic<T>[],
+  ops: QuantityOps<T>,
+): OptionalStatisticOverTime<T> {
+  const statistics = Enumerable.from(unsortedStats)
+    .orderBy((x) => x.dateTime.toString())
+    .toArray();
+  const { min, max } = foldExtremes(
+    statistics.flatMap((s) => (s.value === undefined ? [] : [s.value])),
+    ops,
+  );
+  return { title, statistics, maxValue: max, minValue: min };
 }
 
 /**

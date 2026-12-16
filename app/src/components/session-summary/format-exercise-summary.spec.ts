@@ -9,7 +9,9 @@ import { makeRecordedExercise, makeWeightedBlueprint, tick } from '@/models/sess
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ decimalSeparator: '.' }] }));
 
-const filled = { isFilled: true, showWeight: true, bodyweightLabel: 'BW' };
+const sideLabels = { left: 'L', right: 'R' };
+const filled = { isFilled: true, showWeight: true, bodyweightLabel: 'BW', sideLabels };
+const planned = { isFilled: false, showWeight: true, bodyweightLabel: 'BW', sideLabels };
 
 /** Every set is seeded with the plan's target, which is what building a session does. */
 function exerciseOf(
@@ -26,6 +28,7 @@ function exerciseOf(
             : RecordedSet.of({ repsCompleted: set.reps, completionDateTime: tick(), power: set.power }),
         weight: set.weight instanceof Weight ? set.weight : new Weight(set.weight, 'kilograms'),
         target: blueprint.repsTargetForSet(index),
+        side: blueprint.sideOf(index),
       }),
     ),
     undefined,
@@ -108,9 +111,9 @@ describe('formatExerciseSummary', () => {
       { reps: undefined, weight: 60 },
     ]);
 
-    expect(formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true })).toBe(
-      '2 × 10 @ 60kg',
-    );
+    expect(
+      formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true, sideLabels }),
+    ).toBe('2 × 10 @ 60kg');
   });
 
   it('states the target the sets are chasing, not the plan they were seeded from', () => {
@@ -121,9 +124,9 @@ describe('formatExerciseSummary', () => {
       undefined,
     );
 
-    expect(formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true })).toBe(
-      '3 × 11',
-    );
+    expect(
+      formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true, sideLabels }),
+    ).toBe('3 × 11');
   });
 
   it('spells out a climb that has left some sets behind', () => {
@@ -135,9 +138,9 @@ describe('formatExerciseSummary', () => {
       undefined,
     );
 
-    expect(formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true })).toBe(
-      '12/10/10',
-    );
+    expect(
+      formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true, sideLabels }),
+    ).toBe('12/10/10');
   });
 
   it('gives a planned exercise whose weight steps a range, rather than a set-by-set list', () => {
@@ -147,9 +150,9 @@ describe('formatExerciseSummary', () => {
       { reps: undefined, weight: 15 },
     ]);
 
-    expect(formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true })).toBe(
-      '3 × 10 @ 15kg–20kg',
-    );
+    expect(
+      formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true, sideLabels }),
+    ).toBe('3 × 10 @ 15kg–20kg');
   });
 
   it('gives a planned exercise whose weight steps a range with different units, rather than a set-by-set list', () => {
@@ -159,9 +162,67 @@ describe('formatExerciseSummary', () => {
       { reps: undefined, weight: 15 },
     ]);
 
-    expect(formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true })).toBe(
-      '3 × 10 @ 15lbs–20kg',
+    expect(
+      formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true, sideLabels }),
+    ).toBe('3 × 10 @ 15lbs–20kg');
+  });
+
+  it('groups a split exercise per side', () => {
+    const exercise = exerciseOf(
+      [
+        { reps: 12, weight: 30 },
+        { reps: 12, weight: 27.5 },
+        { reps: 12, weight: 30 },
+        { reps: 12, weight: 27.5 },
+        { reps: 12, weight: 30 },
+        { reps: 12, weight: 27.5 },
+      ],
+      makeWeightedBlueprint({ sets: 3, unilateral: true, repsConfig: { type: 'fixed', reps: 12 } }),
     );
+
+    expect(formatExerciseSummary(exercise, filled)).toBe('L 3 × 12 @ 30kg\nR 3 × 12 @ 27.5kg');
+  });
+
+  it('leaves out a side that logged nothing', () => {
+    const exercise = exerciseOf(
+      [
+        { reps: 12, weight: 30 },
+        { reps: undefined, weight: 27.5 },
+        { reps: 12, weight: 30 },
+        { reps: undefined, weight: 27.5 },
+      ],
+      makeWeightedBlueprint({ sets: 2, unilateral: true, repsConfig: { type: 'fixed', reps: 12 } }),
+    );
+
+    expect(formatExerciseSummary(exercise, filled)).toBe('L 2 × 12 @ 30kg');
+  });
+
+  it('marks a planned split exercise once and spans both sides’ weights', () => {
+    const exercise = exerciseOf(
+      [
+        { reps: undefined, weight: 30 },
+        { reps: undefined, weight: 27.5 },
+        { reps: undefined, weight: 30 },
+        { reps: undefined, weight: 27.5 },
+        { reps: undefined, weight: 30 },
+        { reps: undefined, weight: 27.5 },
+      ],
+      makeWeightedBlueprint({ sets: 3, unilateral: true, repsConfig: { type: 'fixed', reps: 12 } }),
+    );
+
+    expect(formatExerciseSummary(exercise, planned)).toBe('L/R 3 × 12 @ 27.5kg–30kg');
+  });
+
+  it('says nothing about weight on a reps-only split exercise', () => {
+    const exercise = exerciseOf(
+      [
+        { reps: 15, weight: 0 },
+        { reps: 14, weight: 0 },
+      ],
+      makeWeightedBlueprint({ sets: 1, unilateral: true, resistance: 'none', repsConfig: { type: 'fixed', reps: 15 } }),
+    );
+
+    expect(formatExerciseSummary(exercise, filled)).toBe('L 15\nR 14');
   });
 });
 
@@ -236,8 +297,8 @@ describe('formatExerciseSummary for exercises that track no load', () => {
   it('says nothing about weight when planned', () => {
     const exercise = makeRecordedExercise(crunch, [undefined, undefined, undefined], new Weight(999, 'kilograms'));
 
-    expect(formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true })).toBe(
-      '3 × 10',
-    );
+    expect(
+      formatExerciseSummary(exercise, { isFilled: false, bodyweightLabel: 'BW', showWeight: true, sideLabels }),
+    ).toBe('3 × 10');
   });
 });

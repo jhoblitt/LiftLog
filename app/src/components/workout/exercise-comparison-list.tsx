@@ -39,6 +39,7 @@ function ExerciseComparisonRow({ comparison }: { comparison: ExerciseComparison 
             isFilled: true,
             showWeight: true,
             bodyweightLabel: t('exercise.short_bodyweight.label'),
+            sideLabels: { left: t('exercise.side.left.short'), right: t('exercise.side.right.short') },
           }),
         )
         .filter((summary) => !!summary)

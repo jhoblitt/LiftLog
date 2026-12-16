@@ -3,7 +3,7 @@ import { summarySetRuns } from '@/components/session-summary/summary-set-runs';
 import { formatRepsTarget } from '@/models/blueprint-models';
 import { PotentialSet, RecordedSet, RecordedWeightedExercise } from '@/models/session-models';
 import { Weight } from '@/models/weight';
-import { makeWeightedBlueprint, tick } from '@/models/session-models/__test__/helpers';
+import { makeRecordedExercise, makeWeightedBlueprint, tick } from '@/models/session-models/__test__/helpers';
 
 function exerciseOf(sets: { reps: number | undefined; weight: number }[]) {
   const blueprint = makeWeightedBlueprint();
@@ -87,6 +87,20 @@ describe('summarySetRuns', () => {
     expect(summarySetRuns(exercise, { isFilled: false, groupByWeight: true })[0]!.sets).toEqual([
       { label: '8', isDone: true },
       { label: formatRepsTarget(exercise.repsTargetForSet(1)), isDone: false },
+    ]);
+  });
+
+  it('groups a split exercise by side, so alternating sides never break a run', () => {
+    const blueprint = makeWeightedBlueprint({ sets: 2, unilateral: true });
+    const exercise = makeRecordedExercise(blueprint, [12, 11, 12, 10])
+      .withWeight(0, kg(30), 'thisSide')
+      .withWeight(1, kg(27.5), 'thisSide');
+
+    const runs = summarySetRuns(exercise, { isFilled: true, groupByWeight: true });
+
+    expect(runs.map((run) => [run.side, run.weight, run.sets.map((set) => set.label)])).toEqual([
+      ['left', kg(30), ['12', '12']],
+      ['right', kg(27.5), ['11', '10']],
     ]);
   });
 });
