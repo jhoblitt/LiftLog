@@ -1,9 +1,10 @@
 import PotentialSetCounter from '@/components/workout/weighted/potential-set-counter';
+import { SidedSetRows } from '@/components/workout/weighted/sided-set-rows';
 import { spacing, useAppTheme } from '@/hooks/useAppTheme';
 import { AppText } from '@/components/foundation/app-text';
 import { RecordedWeightedExercise, WeightAppliesTo } from '@/models/session-models';
+import { Side } from '@/models/blueprint-models';
 import { ReactNode, useState } from 'react';
-import { View } from 'react-native';
 import ExerciseSection from '@/components/workout/exercise-section';
 import { OffsetDateTime } from '@js-joda/core';
 import { Updater } from '@/utils/types';
@@ -37,6 +38,8 @@ export default function WeightedExercise(props: WeightedExerciseProps) {
   const showPreviousReps = useAppSelector((x) => x.settings.showPreviousRepsInWorkout);
 
   const setToStartNext = recordedExercise.potentialSets.findIndex((x) => !x.isComplete);
+  const sideLabel = (side: Side | undefined) =>
+    side ? [t(side === 'left' ? 'exercise.side.left.label' : 'exercise.side.right.label')] : [];
 
   return (
     <ExerciseSection
@@ -57,8 +60,9 @@ export default function WeightedExercise(props: WeightedExerciseProps) {
           {props.deloadCaption}
         </AppText>
       ) : undefined}
-      <View style={{ flexDirection: 'row', gap: spacing[2], flexWrap: 'wrap' }}>
-        {recordedExercise.potentialSets.map((set, index) => (
+      <SidedSetRows
+        exercise={recordedExercise}
+        renderSet={(index) => (
           <PotentialSetCounter
             isReadonly={props.isReadonly}
             key={index}
@@ -74,10 +78,13 @@ export default function WeightedExercise(props: WeightedExerciseProps) {
               const time = timeProvider();
               updateExercise((ex) => ex.withRepCount(index, reps, time));
             }}
-            editorSubtitle={t('exercise.set_of_exercise.label', {
-              exercise: recordedExercise.blueprint.name,
-              number: index + 1,
-            })}
+            editorSubtitle={[
+              t('exercise.set_of_exercise.label', {
+                exercise: recordedExercise.blueprint.name,
+                number: recordedExercise.blueprint.plannedIndexOf(index) + 1,
+              }),
+              ...sideLabel(recordedExercise.sideOf(index)),
+            ].join(' · ')}
             onBeginWeightEdit={() => setWeightEditOriginal(recordedExercise)}
             onWeightEditScopeChange={(applyTo) =>
               setWeightEditScope((current) =>
@@ -88,13 +95,16 @@ export default function WeightedExercise(props: WeightedExerciseProps) {
               !!weightEditScope &&
               (weightEditScope.applyTo === 'allSets' ||
                 (weightEditScope.applyTo === 'thisSet' && weightEditScope.setIndex === index) ||
+                (weightEditScope.applyTo === 'thisSide' &&
+                  recordedExercise.sideOf(weightEditScope.setIndex) === recordedExercise.sideOf(index)) ||
                 (weightEditScope.applyTo === 'uncompletedSets' &&
                   !(weightEditOriginal ?? recordedExercise).potentialSets[index]?.set))
             }
             onUpdateWeight={(w, applyTo) =>
               updateExercise((ex) => ex.withWeightOver(weightEditOriginal ?? ex, index, w, applyTo))
             }
-            set={set}
+            set={recordedExercise.getSet(index)}
+            side={recordedExercise.sideOf(index)}
             hasRemainingSets={recordedExercise.potentialSets.some((s) => !s.set)}
             toStartNext={props.toStartNext && setToStartNext === index && !props.isReadonly}
             resistance={recordedExercise.blueprint.resistance}
@@ -103,8 +113,8 @@ export default function WeightedExercise(props: WeightedExerciseProps) {
             onUpdatePower={(power) => updateExercise((ex) => ex.withPower(index, power))}
             weightIncrement={recordedExercise.blueprint.weightIncrement}
           />
-        ))}
-      </View>
+        )}
+      />
     </ExerciseSection>
   );
 }

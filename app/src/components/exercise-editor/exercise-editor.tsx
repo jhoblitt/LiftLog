@@ -8,6 +8,7 @@ import { ExerciseSearcher } from '@/components/exercises/exercise-searcher';
 import {
   ResistanceSelect,
   TrackPowerSwitch,
+  UnilateralSwitch,
   WeightedExerciseEditor,
 } from '@/components/exercise-editor/weighted-exercise-editor';
 import { CardioExerciseBlueprint, ExerciseBlueprint, WeightedExerciseBlueprint } from '@/models/blueprint-models';
@@ -87,6 +88,9 @@ export function ExerciseEditor(props: ExerciseEditorProps) {
         ) : undefined}
         {exercise instanceof WeightedExerciseBlueprint ? (
           <TrackPowerSwitch key="trackPower" exercise={exercise} updateExercise={updateExercise} />
+        ) : undefined}
+        {exercise instanceof WeightedExerciseBlueprint ? (
+          <UnilateralSwitch key="unilateral" exercise={exercise} updateExercise={updateExercise} />
         ) : undefined}
       </SegmentedGroup>
     </Form>

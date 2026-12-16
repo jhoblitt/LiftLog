@@ -26,6 +26,7 @@ import { useState } from 'react';
 import { PotentialSet, RecordedSet, RecordedWeightedExercise } from '@/models/session-models';
 import { usePreferredWeightUnit } from '@/hooks/usePreferredWeightUnit';
 import PotentialSetCounter from '@/components/workout/weighted/potential-set-counter';
+import { SidedSetRows } from '@/components/workout/weighted/sided-set-rows';
 import BigNumber from 'bignumber.js';
 import { OffsetDateTime } from '@js-joda/core';
 import { Weight } from '@/models/weight';
@@ -413,7 +414,15 @@ export function ProgressionExample(props: { exercise: WeightedExerciseBlueprint 
 
   // Four rungs: where it starts, then what three more successful sessions do to it.
   const rungs = [1, 2, 3].reduce<RecordedWeightedExercise[]>(
-    (all) => [...all, hitTargets(applyProgression(props.exercise.progression, all[all.length - 1]!))],
+    (all) => {
+      const previous = all[all.length - 1]!;
+      // Each side progresses as its own lineage, as it does at session start.
+      const next = previous.partitions.reduce(
+        (ex, partition) => applyProgression(props.exercise.progression, ex, partition),
+        previous,
+      );
+      return [...all, hitTargets(next)];
+    },
     [exampleExercise],
   );
 
@@ -424,16 +433,18 @@ export function ProgressionExample(props: { exercise: WeightedExerciseBlueprint 
         {rungs.map((rung, index) => (
           <View key={index} style={{ gap: spacing[4], alignItems: 'center' }}>
             {index > 0 && <NativeIcon icon={ArrowDownwardIcon} systemImage="arrow.down" size={24} />}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing[2] }}>
-              {rung.potentialSets.map((set, setIndex) => (
+            <SidedSetRows
+              exercise={rung}
+              justifyContent="center"
+              renderSet={(setIndex) => (
                 <DummySet
                   key={setIndex}
-                  set={set}
+                  set={rung.getSet(setIndex)}
                   resistance={resistance}
                   repsTarget={rung.repsTargetForSet(setIndex)}
                 />
-              ))}
-            </View>
+              )}
+            />
           </View>
         ))}
       </View>

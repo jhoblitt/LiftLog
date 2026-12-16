@@ -13,6 +13,7 @@ import { TimePeriodSelector } from '@/components/stats/time-period-selector';
 import { TitledSection } from '@/components/foundation/titled-section';
 import { StatisticBarChart } from '@/components/stats/statistic-bar-chart';
 import { StatisticLineChart } from '@/components/stats/statistic-line-chart';
+import { SidedStatisticLineChart } from '@/components/stats/sided-statistic-line-chart';
 import { useLoadAxis, usePowerAxis, useRepsAxis } from '@/components/stats/quantity-axis';
 import { spacing, useAppTheme } from '@/hooks/useAppTheme';
 import { useAppSelector, useAppSelectorWithArg } from '@/store';
@@ -73,13 +74,27 @@ function LoadedStatsFilled({ stats }: { stats: WeightedExerciseStatistics }) {
     <View style={{ gap: spacing[4] }}>
       <OverallStatsGrid stats={stats} />
       {stats.primary === 'reps' ? (
-        <StatCardWithTitle title={t('stats.exercise.max_reps.title')}>
-          <StatisticLineChart statistics={stats.series.reps} axis={repsAxis} />
-        </StatCardWithTitle>
+        <>
+          <StatCardWithTitle title={t('stats.exercise.max_reps.title')}>
+            <StatisticLineChart statistics={stats.series.reps} axis={repsAxis} />
+          </StatCardWithTitle>
+          {stats.bySide && (
+            <StatCardWithTitle title={t('stats.exercise.max_reps_by_side.title')}>
+              <SidedStatisticLineChart series={stats.bySide.reps} axis={repsAxis} />
+            </StatCardWithTitle>
+          )}
+        </>
       ) : (
-        <StatCardWithTitle title={t('stats.exercise.max_weight.title')}>
-          <StatisticLineChart statistics={stats.series.load} axis={loadAxis} />
-        </StatCardWithTitle>
+        <>
+          <StatCardWithTitle title={t('stats.exercise.max_weight.title')}>
+            <StatisticLineChart statistics={stats.series.load} axis={loadAxis} />
+          </StatCardWithTitle>
+          {stats.bySide && (
+            <StatCardWithTitle title={t('stats.exercise.max_weight_by_side.title')}>
+              <SidedStatisticLineChart series={stats.bySide.load} axis={loadAxis} />
+            </StatCardWithTitle>
+          )}
+        </>
       )}
       {stats.maxPowerPerSessionStatistics && (
         <StatCardWithTitle title={t('stats.exercise.max_power.title')}>
@@ -92,6 +107,11 @@ function LoadedStatsFilled({ stats }: { stats: WeightedExerciseStatistics }) {
           <StatCardWithTitle title={t('stats.exercise.1rm_progress.title')}>
             <StatisticLineChart statistics={stats.max1RMPerSessionStatistics} axis={loadAxis} />
           </StatCardWithTitle>
+          {stats.bySide && (
+            <StatCardWithTitle title={t('stats.exercise.1rm_by_side.title')}>
+              <SidedStatisticLineChart series={stats.bySide.max1RM} axis={loadAxis} />
+            </StatCardWithTitle>
+          )}
           <StatCardWithTitle title={t('stats.exercise.volume_per_workout.title')}>
             <StatisticBarChart statistics={stats.totalVolumeStatistics} axis={loadAxis} />
           </StatCardWithTitle>

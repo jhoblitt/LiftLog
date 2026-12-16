@@ -14,6 +14,7 @@ import {
   RecordedWeightedExercise,
 } from '@/models/session-models';
 import { consecutiveRuns } from '@/utils/consecutive-runs';
+import { Side, Sides } from '@/models/blueprint-models';
 import { formatDistance } from '@/utils/distance';
 import { formatDuration } from '@/utils/format-duration';
 import { localeDisplayFormatBigNumber } from '@/utils/locale-bignumber';
@@ -143,20 +144,34 @@ function HistoryDate(props: { date: LocalDate | undefined }) {
   );
 }
 
+/** A split exercise reads one group per side, so alternating sides never break a run. */
 function WeightedRuns(props: { exercise: RecordedWeightedExercise }) {
+  const { t } = useTranslate();
   const { exercise } = props;
   const showsWeight = exercise.blueprint.resistance !== 'none';
-  const sets = exercise.potentialSets.map((set) => ({
-    weight: set.weight,
-    label: set.set?.repsCompleted.toString() ?? '-',
-    isDone: !!set.set,
-  }));
-  const runs = consecutiveRuns(sets, (previous, next) => !showsWeight || previous.weight.equals(next.weight));
+  const split = exercise.potentialSets.some((set) => set.side !== undefined);
+  const groups: { side: Side | undefined; indices: number[] }[] = split
+    ? Sides.map((side) => ({ side, indices: exercise.indicesOn(side) }))
+    : [{ side: undefined, indices: exercise.potentialSets.map((_, index) => index) }];
+  const runs = groups.flatMap(({ side, indices }) =>
+    consecutiveRuns(
+      indices.map((index) => {
+        const set = exercise.potentialSets[index]!;
+        return { weight: set.weight, label: set.set?.repsCompleted.toString() ?? '-', isDone: !!set.set };
+      }),
+      (previous, next) => !showsWeight || previous.weight.equals(next.weight),
+    ).map((run) => ({ side, run })),
+  );
 
   return (
     <View style={{ gap: spacing[2], alignItems: 'flex-end' }}>
-      {runs.map((run, index) => (
+      {runs.map(({ side, run }, index) => (
         <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}>
+          {side && (
+            <AppText variant="titleMedium" color="onSurfaceVariant" testID="history-run-side">
+              {t(side === 'left' ? 'exercise.side.left.short' : 'exercise.side.right.short')}
+            </AppText>
+          )}
           {showsWeight && (
             <WeightFormat
               weight={run[0]!.weight}

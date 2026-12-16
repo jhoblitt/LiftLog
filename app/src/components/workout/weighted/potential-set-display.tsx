@@ -9,6 +9,7 @@ import TouchableRipple from '@/components/foundation/touchable-ripple';
 import { NativeIcon } from '@/components/foundation/native-icon';
 import HistoryIcon from '@expo/material-symbols/history.xml';
 import { match } from 'ts-pattern';
+import { useTranslate } from '@tolgee/react';
 
 interface PotentialSetDisplayProps {
   set: PotentialSet;
@@ -34,6 +35,7 @@ interface PotentialSetDisplayProps {
  */
 export function PotentialSetDisplay(props: PotentialSetDisplayProps) {
   const { colors } = useAppTheme();
+  const { t } = useTranslate();
   const repCountValue = props.set.set?.repsCompleted;
   const isFilled = repCountValue !== undefined;
   const showsWeight = props.resistance !== 'none';
@@ -73,9 +75,25 @@ export function PotentialSetDisplay(props: PotentialSetDisplayProps) {
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: setColors.background,
-            paddingHorizontal: spacing[2],
+            paddingHorizontal: props.set.side ? spacing[4] : spacing[2],
           }}
         >
+          {props.set.side && (
+            <AppText
+              testID="repcount-side"
+              variant="labelSmall"
+              style={{
+                position: 'absolute',
+                top: spacing[0.5],
+                left: spacing[1],
+                fontWeight: 'bold',
+                color: setColors.text,
+                opacity: 0.6,
+              }}
+            >
+              {t(props.set.side === 'left' ? 'exercise.side.left.short' : 'exercise.side.right.short')}
+            </AppText>
+          )}
           <View style={{ alignItems: 'center' }}>
             <AppText variant="titleLarge" style={{ color: setColors.text }}>
               <Text style={{ fontWeight: isFilled ? 'bold' : undefined }}>{repCountValue ?? '-'}</Text>

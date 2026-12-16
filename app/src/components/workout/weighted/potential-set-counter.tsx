@@ -1,5 +1,5 @@
 import { PotentialSet, WeightAppliesTo } from '@/models/session-models';
-import { Resistance, RepsTarget } from '@/models/blueprint-models';
+import { Resistance, RepsTarget, Side } from '@/models/blueprint-models';
 import BigNumber from 'bignumber.js';
 import { useState } from 'react';
 import { useTranslate } from '@tolgee/react';
@@ -21,6 +21,8 @@ interface PotentialSetCounterProps {
   toStartNext: boolean;
   isReadonly: boolean;
   resistance: Resistance;
+  /** Set on a split exercise; unlocks the "this side" weight scope. */
+  side?: Side | undefined;
   editorSubtitle?: string;
   hasRemainingSets?: boolean;
   weightHighlighted?: boolean;
@@ -108,12 +110,22 @@ export default function PotentialSetCounter(props: PotentialSetCounterProps) {
         <SegmentedPicker
           value={applyTo}
           onChange={changeApplyTo}
+          equalWidth={!props.side}
           options={[
             {
               value: 'thisSet',
               label: t('exercise.this_set.label'),
               testID: 'repcount-apply-weight-to-this-set',
             },
+            ...(props.side
+              ? [
+                  {
+                    value: 'thisSide' as const,
+                    label: t('exercise.this_side.label'),
+                    testID: 'repcount-apply-weight-to-this-side',
+                  },
+                ]
+              : []),
             ...(props.hasRemainingSets
               ? [
                   {

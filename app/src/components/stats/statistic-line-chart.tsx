@@ -74,7 +74,7 @@ export function StatisticLineChart<T>({
   );
 }
 
-function FocusedDatapointLabelComponent(props: { value: string; label: string }) {
+export function FocusedDatapointLabelComponent(props: { value: string; label: string }) {
   const { colors } = useAppTheme();
   return (
     <View
